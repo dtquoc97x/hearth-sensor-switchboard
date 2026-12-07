@@ -144,6 +144,14 @@ describe("home server events", () => {
     expect(serverEventToPayload({ type: "telemetry", device_uid: "DEVICE_001", entity_name: "temperature", value: 28.5, ts: "t" }))
       .toEqual({ Uid: "DEVICE_001", ts: "t", values: { temperature: 28.5 } });
   });
+  it("reads a telemetry event with readings in the data object", () => {
+    expect(serverEventToPayload({ type: "telemetry", device_uid: "DEVICE_001", data: { temperature: 28.5, humidity: 60 }, ts: "t" }))
+      .toEqual({ Uid: "DEVICE_001", ts: "t", values: { temperature: 28.5, humidity: 60 } });
+  });
+  it("reads a snapshot with readings in the data object", () => {
+    expect(serverEventToPayload({ type: "snapshot", device_uid: "FAN_1", data: { relay_1: true, humidity: 60 } })?.values)
+      .toEqual({ relay_1: 1, humidity: 60 });
+  });
   it("reads a snapshot with an entity list", () => {
     expect(serverEventToPayload({ type: "snapshot", device_uid: "FAN_1", entities: [{ name: "relay_1", value: true }, { name: "humidity", value: 60 }] })?.values)
       .toEqual({ relay_1: 1, humidity: 60 });

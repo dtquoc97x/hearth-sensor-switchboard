@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { findFieldValue, simulateDevicePayload, type DevicePayload, type DeviceUid, type FieldValue } from "@/lib/iot";
+import { findFieldValue, simulateDevicePayload, toUid, type DevicePayload, type DeviceUid, type FieldValue } from "@/lib/iot";
 
 export type Device = { id: string; name: string; uid: DeviceUid; simulate: boolean; remote?: boolean };
 export type DeviceLogEntry = DevicePayload & { id: string; time: string };
@@ -59,7 +59,7 @@ export const hub = {
     set((h) => {
       let devices : Device[] = [];
       for (const r of list) {
-         devices.push({ id: `d-${crypto.randomUUID().slice(0, 8)}`, name: r.name, uid: r.uid, simulate: false, remote: true });
+         devices.push({ id: `d-${crypto.randomUUID().slice(0, 8)}`, name: r.name, uid: toUid(r.uid), simulate: false, remote: true });
       }
       return { ...h, devices : devices };
     }),

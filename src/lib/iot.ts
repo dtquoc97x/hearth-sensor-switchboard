@@ -249,6 +249,8 @@ export function serverEventToPayload(event: unknown): DevicePayload | null {
   const flat: Record<string, unknown> = {};
   const name = body["entity_name"] ?? body["entity"];
   if (typeof name === "string" && "value" in body) flat[name] = body["value"];
+  const data = body["data"];
+  if (data && typeof data === "object" && !Array.isArray(data)) Object.assign(flat, data);
   const entities = body["entities"] ?? body["values"];
   if (Array.isArray(entities)) {
     for (const x of entities) {
