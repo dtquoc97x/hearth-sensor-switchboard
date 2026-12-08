@@ -6,7 +6,7 @@ export type ServerConn = { url: string; token?: string | undefined; username?: s
 export type LinkStatus = "off" | "connecting" | "live" | "error";
 
 const KEY = "homebase.server.v1";
-export const DEFAULT_SERVER_URL = "http://localhost:8001";
+export const DEFAULT_SERVER_URL = import.meta.env.VITE_DEFAULT_SERVER_URL ?? "http://localhost:8001";
 let conn: ServerConn = { url: DEFAULT_SERVER_URL };
 let status: LinkStatus = "off";
 let loaded = false;
