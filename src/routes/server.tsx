@@ -92,7 +92,7 @@ function ServerPage() {
           }
         }}
       >
-        <div className="flex flex-col gap-2" style={{ display: "none" }}>
+        <div className="flex flex-col gap-2">
           <Label htmlFor="srv-url">Server address</Label>
           <Input
             id="srv-url"
