@@ -42,7 +42,15 @@ import { RelayCard } from "@/components/dashboard/RelayCard";
 import { ModuleShell } from "@/components/dashboard/ModuleShell";
 import { AddDeviceDialog, type NewDevice } from "@/components/dashboard/AddDeviceDialog";
 import { latestValue, useDeviceHub } from "@/hooks/use-device-hub";
-import { getConn, getDashboard, saveDashboard, sendRelay, useServerConn } from "@/lib/server-api";
+import {
+  getConn,
+  getDashboard,
+  saveDashboard,
+  sendRelay,
+  setLevel,
+  setThreshold,
+  useServerConn,
+} from "@/lib/server-api";
 import { SENSOR_META } from "@/components/dashboard/sensorMeta";
 import { cn } from "@/lib/utils";
 import {
@@ -50,7 +58,8 @@ import {
   isNumericText,
   isTruthyField,
   lightWatts,
-  resolveRelayInputs,
+  relayLevelFrom,
+  relayStateFrom,
   type Relay,
   type DataSource,
 } from "@/lib/iot";
@@ -119,12 +128,11 @@ function Dashboard() {
     let cancelled = false;
     const local = parseSavedModules(localStorage.getItem(STORAGE_KEY));
     const apply = (modules: Module[]) => setS((p) => ({ ...p, modules }));
-    const fallback = () => {
-      if (local) apply(local);
-    };
 
-    // Signed in: the layout follows the user across browsers. Local copy is the offline fallback,
-    // and the first sign-in uploads whatever this browser already had.
+    // Paint from the local copy first; the server layout replaces it when it arrives.
+    if (local) apply(local);
+    setLoaded(true);
+
     if (getConn().token) {
       getDashboard()
         .then(({ layout }) => {
@@ -134,24 +142,19 @@ function Dashboard() {
             apply(stored);
             return;
           }
-          fallback();
           if (local)
             saveDashboard(local).catch(() => {
               /* offline: keep local only */
             });
         })
-        .catch(fallback)
-        .finally(() => {
-          if (!cancelled) setLoaded(true);
+        .catch(() => {
+          /* offline: local copy stays */
         });
-    } else {
-      fallback();
-      setLoaded(true);
     }
 
     setS((p) => ({ ...p, log: addLog(p.log, "Hub connected", "on") }));
     const id = setInterval(() => {
-      setS((previous) => tick(previous, reports.current));
+      setS((previous) => tick(previous));
       setClock(clockNow());
     }, 2000);
     setClock(clockNow());
@@ -161,32 +164,48 @@ function Dashboard() {
     };
   }, []);
 
-  // Send every on/off change (manual or automatic) of a linked panel to the real relay on the home server.
-  const sentRelay = useRef<Record<string, string>>({});
+  // Device-side automation: send the relay its own thresholds whenever the config changes.
+  const sentThreshold = useRef<Record<string, string>>({});
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !getConn().token) return;
     for (const m of s.modules) {
       if ((m.type !== "fan" && m.type !== "light") || !m.control) continue;
-      const key = `${m.control.uid}#${m.control.channel}#${m.relay.on}`;
-      const first = !(m.id in sentRelay.current);
-      if (sentRelay.current[m.id] === key) continue;
-      sentRelay.current[m.id] = key;
-      if (first || !getConn().token) continue;
-      sendRelay(m.control.uid, m.control.channel, m.relay.on)
+      const key = [
+        m.control.uid,
+        m.control.channel,
+        m.relay.auto ? "on" : "off",
+        m.onThreshold,
+        m.offThreshold,
+        m.sources?.temperature?.uid ?? m.sources?.motion?.uid ?? "",
+        m.sources?.temperature?.field ?? "",
+      ].join("#");
+      if (sentThreshold.current[m.id] === key) continue;
+      const first = !(m.id in sentThreshold.current);
+      sentThreshold.current[m.id] = key;
+      if (first) continue;
+      const source = m.type === "fan" ? m.sources?.temperature : m.sources?.motion;
+      setThreshold(m.control.uid, {
+        channel: m.control.channel,
+        onThreshold: m.onThreshold,
+        offThreshold: m.offThreshold,
+        enabled: m.relay.auto,
+        sourceUid: source?.uid,
+        sourceField: source?.field,
+      })
         .then(() =>
           setS((p) => ({
             ...p,
             log: addLog(
               p.log,
-              `${m.name}: relay command sent (${m.relay.on ? "on" : "off"})`,
-              m.relay.on ? "on" : "off",
+              `${m.name}: threshold sent (on ${m.onThreshold}, off ${m.offThreshold})`,
+              "on",
             ),
           })),
         )
         .catch((err: Error) =>
           setS((p) => ({
             ...p,
-            log: addLog(p.log, `${m.name}: relay command failed — ${err.message}`, "alert"),
+            log: addLog(p.log, `${m.name}: threshold command failed — ${err.message}`, "alert"),
           })),
         );
     }
@@ -204,6 +223,63 @@ function Dashboard() {
     }, 800);
     return () => clearTimeout(timer);
   }, [s.modules, loaded]);
+
+  // Once the device reports the value we clicked, the optimistic copy is no longer needed.
+  useEffect(() => {
+    setPending((p) => {
+      let changed = false;
+      const next = { ...p };
+      for (const m of s.modules) {
+        if ((m.type !== "fan" && m.type !== "light") || !m.control) continue;
+        const wait = next[m.id];
+        if (!wait) continue;
+        const reportedOn = relayStateFrom(deviceHub.log, m.control.uid, m.control.channel);
+        const reportedLevel = relayLevelFrom(deviceHub.log, m.control.uid, m.control.channel);
+        const settledOn = wait.on !== undefined && reportedOn === wait.on;
+        const settledLevel = wait.level !== undefined && reportedLevel === wait.level;
+        if (!settledOn && !settledLevel) continue;
+        changed = true;
+        if (wait.on !== undefined && wait.level !== undefined) {
+          const trimmed = { ...wait };
+          if (settledOn) delete trimmed.on;
+          if (settledLevel) delete trimmed.level;
+          next[m.id] = trimmed;
+        } else {
+          delete next[m.id];
+        }
+      }
+      return changed ? next : p;
+    });
+  }, [deviceHub.log, s.modules]);
+
+  // Failed or timed-out commands release the optimistic value so the device wins again.
+  const settledCommands = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const bad = deviceHub.commands.filter(
+      (c) =>
+        (c.status === "failed" || c.status === "timeout") &&
+        !settledCommands.current.has(c.command_id),
+    );
+    if (!bad.length) return;
+    for (const c of bad) settledCommands.current.add(c.command_id);
+    setPending((p) => {
+      const next = { ...p };
+      let changed = false;
+      for (const m of s.modules) {
+        if ((m.type !== "fan" && m.type !== "light") || !m.control) continue;
+        const hit = bad.some(
+          (c) =>
+            String(c.uid) === String(m.control?.uid) &&
+            Number(c.parameters?.["channel"]) === m.control?.channel,
+        );
+        if (hit && next[m.id]) {
+          delete next[m.id];
+          changed = true;
+        }
+      }
+      return changed ? next : p;
+    });
+  }, [deviceHub.commands, s.modules]);
 
   // Command status pushed by the server (sent, acked, failed, timed out) lands in the activity log.
   const seenCommands = useRef<Set<string>>(new Set());
@@ -232,9 +308,9 @@ function Dashboard() {
   const visible = s.modules.filter((m) => !m.hidden);
   const hidden = s.modules.filter((m) => m.hidden);
   const fanThreshold =
-    (s.modules.find((m) => m.type === "fan") as RelayModule | undefined)?.threshold ?? 28;
+    (s.modules.find((m) => m.type === "fan") as RelayModule | undefined)?.onThreshold ?? 28;
   const luxThreshold =
-    (s.modules.find((m) => m.type === "light") as RelayModule | undefined)?.threshold ?? 150;
+    (s.modules.find((m) => m.type === "light") as RelayModule | undefined)?.onThreshold ?? 150;
   const alerts = s.modules.filter(
     (m) => m.type === "sensor" && ["door", "smoke", "leak"].includes(m.kind) && s.flags[m.id],
   ).length;
@@ -252,6 +328,47 @@ function Dashboard() {
       (x) => ({ ...(x as RelayModule), relay: { ...(x as RelayModule).relay, ...patch } }),
       msg ? [msg, patch.on === false ? "off" : "on"] : undefined,
     );
+  // A click wins over telemetry until the device confirms it, then the device value wins again.
+  const [pending, setPending] = useState<
+    Record<string, { on?: boolean; level?: number; channel?: number }>
+  >({});
+  // Slider drags stay local until release; commit sends one command.
+  const [draft, setDraft] = useState<
+    Record<string, { level?: number; onThreshold?: number; offThreshold?: number }>
+  >({});
+
+  const sendRelayCommand = (m: RelayModule, patch: { on?: boolean; level?: number }) => {
+    if (!m.control || !getConn().token) {
+      setS((p) => ({
+        ...p,
+        log: addLog(p.log, `${m.name}: no server connected — change not sent`, "alert"),
+      }));
+      return;
+    }
+    const ctl = m.control;
+    const label = patch.on === undefined ? `level ${patch.level}` : patch.on ? "on" : "off";
+    setPending((p) => ({ ...p, [m.id]: { ...p[m.id], ...patch, channel: ctl.channel } }));
+    const request =
+      patch.on !== undefined
+        ? sendRelay(ctl.uid, ctl.channel, patch.on)
+        : setLevel(ctl.uid, ctl.channel, patch.level ?? 0);
+    request
+      .then(() =>
+        setS((p) => ({ ...p, log: addLog(p.log, `${m.name}: command sent (${label})`, "on") })),
+      )
+      .catch((err: Error) => {
+        setPending((p) => {
+          const next = { ...p };
+          delete next[m.id];
+          return next;
+        });
+        setS((p) => ({
+          ...p,
+          log: addLog(p.log, `${m.name}: command failed — ${err.message}`, "alert"),
+        }));
+      });
+  };
+
   const setHidden = (id: string, value: boolean) => update(id, (m) => ({ ...m, hidden: value }));
   const remove = (m: Module) =>
     setS((p) => ({
@@ -272,7 +389,8 @@ function Dashboard() {
             hidden: false,
             sources: d.sources ?? {},
             ...(d.control ? { control: d.control } : {}),
-            threshold: d.kind === "fan" ? 28 : 150,
+            onThreshold: d.kind === "fan" ? 28 : 150,
+            offThreshold: d.kind === "fan" ? 26 : 170,
             relay: { on: false, auto: false, level: d.kind === "fan" ? 2 : 70 },
           }
         : {
@@ -365,166 +483,192 @@ function Dashboard() {
         />
       );
     }
-    if (m.type === "fan") {
-      const threshold = m.sources?.threshold
-        ? resolveRelayInputs(m.sources, deviceHub.log, {}).threshold
-        : m.threshold;
+    if (m.type === "fan" || m.type === "light") {
+      const ctl = m.control;
+      const reportedOn = ctl ? relayStateFrom(deviceHub.log, ctl.uid, ctl.channel) : undefined;
+      const reportedLevel = ctl ? relayLevelFrom(deviceHub.log, ctl.uid, ctl.channel) : undefined;
+      const wait = pending[m.id];
+      const drag = draft[m.id];
+      const on =
+        wait?.on !== undefined && wait.on !== reportedOn ? wait.on : (reportedOn ?? m.relay.on);
+      const level =
+        drag?.level ??
+        (wait?.level !== undefined && wait.level !== reportedLevel
+          ? wait.level
+          : (reportedLevel ?? m.relay.level));
+      const live: Relay = { ...m.relay, on, level };
+      const isFan = m.type === "fan";
+      const thresholdNote = `Device switches on at ${m.onThreshold} ${isFan ? "°C" : "lx below"}, off at ${m.offThreshold}`;
       return (
         <RelayCard
+          key={m.id}
           title={m.name}
           channel={`Relay · ${m.room}`}
-          relay={m.relay}
-          watts={fanWatts(m.relay)}
-          autoLabel={
-            threshold === undefined
-              ? "Waiting for threshold data · auto stays off"
-              : `Runs when temperature reaches ${threshold} °C`
-          }
-          onToggle={() =>
-            setRelay(
-              m,
-              { on: !m.relay.on },
-              `${m.name} switched ${m.relay.on ? "off" : "on"} manually`,
-            )
-          }
+          relay={live}
+          watts={isFan ? fanWatts(live) : lightWatts(live)}
+          autoLabel={thresholdNote}
+          onToggle={() => {
+            const next = !live.on;
+            if (m.control) {
+              sendRelayCommand(m, { on: next });
+              return;
+            }
+            setRelay(m, { on: next }, `${m.name} switched ${next ? "on" : "off"} manually`);
+          }}
           onAutoChange={(auto) =>
-            setRelay(m, { auto }, `${m.name} auto mode ${auto ? "enabled" : "disabled"}`)
+            setRelay(m, { auto }, `${m.name} device automation ${auto ? "enabled" : "disabled"}`)
           }
           visual={
-            <Fan
-              className={cn(
-                "size-10",
-                m.relay.on ? "animate-fan text-signal" : "text-muted-foreground",
-              )}
-              style={{ ["--fan-duration" as string]: `${1.4 / m.relay.level}s` }}
-            />
+            isFan ? (
+              <Fan
+                className={cn(
+                  "size-10",
+                  live.on ? "animate-fan text-signal" : "text-muted-foreground",
+                )}
+                style={{ ["--fan-duration" as string]: `${1.4 / live.level}s` }}
+              />
+            ) : (
+              <Lightbulb
+                className={cn(
+                  "size-10 transition-all duration-500",
+                  live.on ? "text-warning" : "text-muted-foreground",
+                )}
+                style={
+                  live.on
+                    ? {
+                        filter: `drop-shadow(0 0 ${8 + live.level / 4}px var(--warning))`,
+                        opacity: 0.4 + live.level / 170,
+                      }
+                    : undefined
+                }
+              />
+            )
           }
           config={
             <>
-              <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Speed</span>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[1, 2, 3].map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => setRelay(m, { level: lvl })}
-                      className={cn(
-                        "readout rounded-lg border py-1.5 text-xs transition-colors",
-                        m.relay.level === lvl
-                          ? "border-signal bg-signal/10 text-signal"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {["Low", "Mid", "High"][lvl - 1]}
-                    </button>
-                  ))}
+              {isFan ? (
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">Speed</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[1, 2, 3].map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() =>
+                          m.control
+                            ? sendRelayCommand(m, { level: lvl })
+                            : setRelay(m, { level: lvl })
+                        }
+                        className={cn(
+                          "readout rounded-lg border py-1.5 text-xs transition-colors",
+                          live.level === lvl
+                            ? "border-signal bg-signal/10 text-signal"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {["Low", "Mid", "High"][lvl - 1]}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              {m.sources?.threshold ? (
-                <p className="break-words text-sm text-muted-foreground">
-                  {sourceSummary("Threshold", m.sources.threshold)}
-                </p>
               ) : (
                 <ThresholdSlider
-                  label="Auto threshold"
-                  unit="°C"
-                  min={22}
-                  max={34}
-                  step={0.5}
-                  value={m.threshold}
-                  onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))}
+                  label="Brightness"
+                  unit="%"
+                  min={5}
+                  max={100}
+                  step={5}
+                  value={level}
+                  onChange={(v) => setDraft((d) => ({ ...d, [m.id]: { ...d[m.id], level: v } }))}
+                  onValueCommit={(v) => {
+                    setDraft((d) => {
+                      const next = { ...d };
+                      delete next[m.id];
+                      return next;
+                    });
+                    if (m.control) sendRelayCommand(m, { level: v });
+                    else setRelay(m, { level: v });
+                  }}
                 />
               )}
-              <p className="break-words text-xs text-muted-foreground">
-                {sourceSummary("Temperature", m.sources?.temperature)}
+              <ThresholdSlider
+                label={isFan ? "Turns on at" : "Turns on below"}
+                unit={isFan ? "°C" : "lx"}
+                min={isFan ? 22 : 20}
+                max={isFan ? 34 : 400}
+                step={isFan ? 0.5 : 10}
+                value={draft[m.id]?.onThreshold ?? m.onThreshold}
+                onChange={(v) =>
+                  setDraft((d) => ({ ...d, [m.id]: { ...d[m.id], onThreshold: v } }))
+                }
+                onValueCommit={(v) => {
+                  setDraft((d) => {
+                    const next = { ...d };
+                    delete next[m.id];
+                    return next;
+                  });
+                  update(m.id, (x) => {
+                    const r = x as RelayModule;
+                    const gap = isFan ? 0.5 : 10;
+                    return {
+                      ...r,
+                      onThreshold: v,
+                      offThreshold: isFan
+                        ? Math.min(r.offThreshold, v - gap)
+                        : Math.max(r.offThreshold, v + gap),
+                    };
+                  });
+                }}
+              />
+              <ThresholdSlider
+                label={isFan ? "Turns off at" : "Turns off above"}
+                unit={isFan ? "°C" : "lx"}
+                min={isFan ? 21 : 30}
+                max={isFan ? 33.5 : 410}
+                step={isFan ? 0.5 : 10}
+                value={draft[m.id]?.offThreshold ?? m.offThreshold}
+                onChange={(v) =>
+                  setDraft((d) => ({ ...d, [m.id]: { ...d[m.id], offThreshold: v } }))
+                }
+                onValueCommit={(v) => {
+                  setDraft((d) => {
+                    const next = { ...d };
+                    delete next[m.id];
+                    return next;
+                  });
+                  update(m.id, (x) => {
+                    const r = x as RelayModule;
+                    const gap = isFan ? 0.5 : 10;
+                    return {
+                      ...r,
+                      offThreshold: isFan
+                        ? Math.min(v, r.onThreshold - gap)
+                        : Math.max(v, r.onThreshold + gap),
+                    };
+                  });
+                }}
+              />
+              {isFan ? (
+                <p className="break-words text-xs text-muted-foreground">
+                  {sourceSummary("Temperature", m.sources?.temperature)}
+                </p>
+              ) : (
+                <div className="flex flex-col gap-1 break-words text-xs text-muted-foreground">
+                  <p>{sourceSummary("Motion", m.sources?.motion)}</p>
+                  <p>{sourceSummary("Light level", m.sources?.lux)}</p>
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                The relay decides on its own; the dashboard only sends this configuration.
               </p>
             </>
           }
         >
           <p className="readout text-sm text-muted-foreground">
-            Speed <span className="text-lg font-semibold text-foreground">{m.relay.level}</span>
-          </p>
-        </RelayCard>
-      );
-    }
-    if (m.type === "light") {
-      const threshold = m.sources?.threshold
-        ? resolveRelayInputs(m.sources, deviceHub.log, {}).threshold
-        : m.threshold;
-      return (
-        <RelayCard
-          title={m.name}
-          channel={`Relay · ${m.room}`}
-          relay={m.relay}
-          watts={lightWatts(m.relay)}
-          autoLabel={
-            threshold === undefined
-              ? "Waiting for threshold data · auto stays off"
-              : `Turns on with motion when darker than ${threshold} lx`
-          }
-          onToggle={() =>
-            setRelay(
-              m,
-              { on: !m.relay.on },
-              `${m.name} switched ${m.relay.on ? "off" : "on"} manually`,
-            )
-          }
-          onAutoChange={(auto) =>
-            setRelay(m, { auto }, `${m.name} auto mode ${auto ? "enabled" : "disabled"}`)
-          }
-          visual={
-            <Lightbulb
-              className={cn(
-                "size-10 transition-all duration-500",
-                m.relay.on ? "text-warning" : "text-muted-foreground",
-              )}
-              style={
-                m.relay.on
-                  ? {
-                      filter: `drop-shadow(0 0 ${8 + m.relay.level / 4}px var(--warning))`,
-                      opacity: 0.4 + m.relay.level / 170,
-                    }
-                  : undefined
-              }
-            />
-          }
-          config={
-            <>
-              <ThresholdSlider
-                label="Brightness"
-                unit="%"
-                min={5}
-                max={100}
-                step={5}
-                value={m.relay.level}
-                onChange={(v) => setRelay(m, { level: v })}
-              />
-              {m.sources?.threshold ? (
-                <p className="break-words text-sm text-muted-foreground">
-                  {sourceSummary("Threshold", m.sources.threshold)}
-                </p>
-              ) : (
-                <ThresholdSlider
-                  label="Darkness threshold"
-                  unit="lx"
-                  min={20}
-                  max={400}
-                  step={10}
-                  value={m.threshold}
-                  onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))}
-                />
-              )}
-              <div className="flex flex-col gap-1 break-words text-xs text-muted-foreground">
-                <p>{sourceSummary("Motion", m.sources?.motion)}</p>
-                <p>{sourceSummary("Light level", m.sources?.lux)}</p>
-              </div>
-            </>
-          }
-        >
-          <p className="readout text-sm text-muted-foreground">
-            Brightness{" "}
-            <span className="text-lg font-semibold text-foreground">{m.relay.level}%</span>
+            {isFan ? "Speed" : "Brightness"}{" "}
+            <span className="text-lg font-semibold text-foreground">
+              {isFan ? live.level : `${live.level}%`}
+            </span>
           </p>
         </RelayCard>
       );

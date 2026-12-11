@@ -38,3 +38,25 @@ describe("RelayCard", () => {
     expect(screen.getByRole("switch")).toBeInTheDocument();
   });
 });
+
+describe("RelayCard power button", () => {
+  it("stays clickable while device automation is on", () => {
+    render(
+      <RelayCard
+        title="Main Light"
+        channel="Relay · Living room"
+        relay={{ on: false, auto: true, level: 70 }}
+        visual={null}
+        watts={0}
+        autoLabel="Device switches below 150 lx"
+        onToggle={() => {}}
+        onAutoChange={() => {}}
+        config={null}
+      >
+        <p>brightness</p>
+      </RelayCard>,
+    );
+    const button = screen.getByRole("button", { name: /turn main light on/i });
+    expect(button).toBeEnabled();
+  });
+});

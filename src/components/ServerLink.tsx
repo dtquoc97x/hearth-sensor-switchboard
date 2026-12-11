@@ -69,6 +69,10 @@ export function ServerLink() {
               command_id: id,
               cid: typeof data["cid"] === "number" ? data["cid"] : undefined,
               command: typeof data["command"] === "string" ? data["command"] : undefined,
+              parameters:
+                data["parameters"] && typeof data["parameters"] === "object"
+                  ? (data["parameters"] as Record<string, unknown>)
+                  : undefined,
               status: String(data["status"] ?? ""),
               uid: String(ev.device_uid ?? ""),
             });

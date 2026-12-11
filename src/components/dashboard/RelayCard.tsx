@@ -90,10 +90,12 @@ export function RelayCard({
           <button
             type="button"
             onClick={onToggle}
-            disabled={relay.auto}
             aria-label={`Turn ${title} ${relay.on ? "off" : "on"}`}
+            title={
+              relay.auto ? "Device automation is on; this still switches the relay" : undefined
+            }
             className={cn(
-              "grid size-12 place-items-center rounded-full border-2 transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-40",
+              "grid size-12 place-items-center rounded-full border-2 transition-all duration-300",
               relay.on
                 ? "border-signal bg-signal text-primary-foreground shadow-[var(--shadow-glow)]"
                 : "border-border bg-secondary text-muted-foreground hover:border-signal/60 hover:text-foreground",

@@ -22,6 +22,7 @@ export type CommandEvent = {
   command_id: string;
   cid?: number | undefined;
   command?: string | undefined;
+  parameters?: Record<string, unknown> | undefined;
   status: string;
   uid: DeviceUid;
 };

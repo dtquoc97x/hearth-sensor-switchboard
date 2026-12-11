@@ -207,6 +207,30 @@ export const sendCommand = (
 export const wsUrl = (c: ServerConn) =>
   `${c.url.replace(/^http/, "ws")}/ws?token=${encodeURIComponent(c.token ?? "")}`;
 
+/** Device-side relay automation: the relay switches itself on/off between these thresholds. */ export type ThresholdConfig =
+  {
+    channel: number;
+    onThreshold: number;
+    offThreshold: number;
+    enabled: boolean;
+    sourceUid?: DeviceUid | undefined;
+    sourceField?: string | undefined;
+  };
+
+export const setThreshold = (uid: DeviceUid, cfg: ThresholdConfig) =>
+  sendCommand(uid, "set_threshold", {
+    channel: cfg.channel,
+    on_threshold: cfg.onThreshold,
+    off_threshold: cfg.offThreshold,
+    enabled: cfg.enabled,
+    ...(cfg.sourceUid === undefined ? {} : { source_uid: String(cfg.sourceUid) }),
+    ...(cfg.sourceField === undefined ? {} : { source_field: cfg.sourceField }),
+  });
+
+/** Fan speed (1–3) or light brightness (5–100 %) for one relay channel. */
+export const setLevel = (uid: DeviceUid, channel: number, level: number) =>
+  sendCommand(uid, "set_level", { channel, level });
+
 /** Dashboard layout (panel order, hidden flags, sources, thresholds) stored per signed-in user. */
 export type DashboardLayout = Record<string, unknown>[];
 

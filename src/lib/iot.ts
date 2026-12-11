@@ -38,25 +38,17 @@ export const initialReadings: Readings = {
   leak: false,
 };
 
-/** Fan auto rule: turn on at/above threshold, turn off once 1 °C below it (hysteresis). */
-export function autoFanState(currentlyOn: boolean, temperature: number, threshold: number): boolean {
-  if (temperature >= threshold) return true;
-  if (temperature < threshold - 1) return false;
-  return currentlyOn;
-}
-
-/** Light auto rule: on when motion is detected and the room is darker than the lux threshold. */
-export function autoLightState(motion: boolean, lux: number, luxThreshold: number): boolean {
-  return motion && lux < luxThreshold;
-}
-
 export const fanWatts = (fan: Relay) => (fan.on ? fan.level * FAN_WATTS_PER_SPEED : 0);
 export const lightWatts = (light: Relay) => (light.on ? (light.level / 100) * LIGHT_MAX_WATTS : 0);
 /** Lux a light adds to the room when on. */
 export const lightLux = (light: Relay) => (light.on ? (light.level / 100) * 300 : 0);
 
 export function powerDraw(fans: Relay[], lights: Relay[]): number {
-  return BASE_LOAD_WATTS + fans.reduce((a, f) => a + fanWatts(f), 0) + lights.reduce((a, l) => a + lightWatts(l), 0);
+  return (
+    BASE_LOAD_WATTS +
+    fans.reduce((a, f) => a + fanWatts(f), 0) +
+    lights.reduce((a, l) => a + lightWatts(l), 0)
+  );
 }
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -64,7 +56,10 @@ const drift = (v: number, step: number) => v + (Math.random() - 0.5) * step;
 
 export function nextReadings(prev: Readings, fans: Relay[], lights: Relay[]): Readings {
   const fanLevel = fans.reduce((a, f) => a + (f.on ? f.level : 0), 0);
-  const addedLux = Math.min(600, lights.reduce((a, l) => a + lightLux(l), 0));
+  const addedLux = Math.min(
+    600,
+    lights.reduce((a, l) => a + lightLux(l), 0),
+  );
   const fanOn = fanLevel > 0;
   const fan = { on: fanOn, level: Math.min(fanLevel, 4) };
   const light = { on: addedLux > 0, level: (addedLux / 300) * 100 };
@@ -94,41 +89,17 @@ export type FieldValue = number | string;
 /** Device IDs may be numbers (868225062598432) or text ("DEVICE_001"). */
 export type DeviceUid = number | string;
 /** Numeric-looking text becomes a number so "42" and 42 name the same device. */
-export const toUid = (s: string | number): DeviceUid => typeof s === "number" ? s : isNumericText(s) ? Number(s) : s.trim();
+export const toUid = (s: string | number): DeviceUid =>
+  typeof s === "number" ? s : isNumericText(s) ? Number(s) : s.trim();
 export type DevicePayload = { Uid: DeviceUid; ts?: string; values: Record<string, FieldValue> };
 
 export type DataSource = { uid: DeviceUid; field: string };
-export type RelaySources = { temperature?: DataSource; motion?: DataSource; lux?: DataSource; threshold?: DataSource };
-export type RelayInputs = { temperature?: number | undefined; motion?: boolean | undefined; lux?: number | undefined; threshold?: number | undefined };
-
-/** Each relay input independently uses its selected device field, or the built-in reading. */
-export function resolveRelayInputs(sources: RelaySources | undefined, reports: DevicePayload[], fallback: RelayInputs): RelayInputs {
-  const read = (key: keyof RelaySources): FieldValue | undefined => {
-    const source = sources?.[key];
-    if (!source) return undefined;
-    for (const report of reports) {
-      if (report.Uid !== source.uid) continue;
-      const value = findFieldValue(report.values, source.field);
-      if (value !== undefined) return value;
-    }
-    return undefined;
-  };
-  const motion = read("motion");
-  return {
-    temperature: sources?.temperature ? asNumber(read("temperature")) : fallback.temperature,
-    lux: sources?.lux ? asNumber(read("lux")) : fallback.lux,
-    motion: sources?.motion ? (motion === undefined ? undefined : isTruthyField(motion)) : fallback.motion,
-    ...(sources?.threshold ? { threshold: asNumber(read("threshold")) } : {}),
-  };
-}
-
-/** Missing or nonnumeric required data keeps an automatic relay off, never using unrelated simulation. */
-export function relayAutoState(type: "fan" | "light", currentlyOn: boolean, threshold: number, inputs: RelayInputs): boolean {
-  const limit = "threshold" in inputs ? inputs.threshold : threshold;
-  if (limit === undefined || !Number.isFinite(limit)) return false;
-  if (type === "fan") return inputs.temperature === undefined ? false : autoFanState(currentlyOn, inputs.temperature, limit);
-  return inputs.motion === undefined || inputs.lux === undefined ? false : autoLightState(inputs.motion, inputs.lux, limit);
-}
+export type RelaySources = {
+  temperature?: DataSource;
+  motion?: DataSource;
+  lux?: DataSource;
+  threshold?: DataSource;
+};
 
 /** "Light level", "light_level", "LIGHTLEVEL" and "lightlevel" all name the same field. */
 export const normField = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -139,11 +110,63 @@ export const isNumericText = (s: string) => s.trim() !== "" && Number.isFinite(N
 /** true / "on" / 5 count as on; false / "off" / 0 / "no" count as off. */
 export function isTruthyField(v: FieldValue): boolean {
   if (typeof v === "number") return v !== 0;
-  return !["", "0", "false", "no", "off", "clear", "dry", "closed", "none"].includes(v.trim().toLowerCase());
+  return !["", "0", "false", "no", "off", "clear", "dry", "closed", "none"].includes(
+    v.trim().toLowerCase(),
+  );
+}
+
+/** Relay channel level as the device reports it, e.g. "level_1": 2 or "brightness_1": 70. */
+export function relayLevelFrom(
+  reports: DevicePayload[],
+  uid: DeviceUid,
+  channel: number,
+): number | undefined {
+  const wanted = [
+    `level${channel}`,
+    `relay${channel}level`,
+    `speed${channel}`,
+    `brightness${channel}`,
+    `channel${channel}level`,
+  ];
+  for (const report of reports) {
+    if (report.Uid !== uid) continue;
+    for (const [name, value] of Object.entries(report.values)) {
+      if (!wanted.includes(normField(name))) continue;
+      const n =
+        typeof value === "number" ? value : isNumericText(value) ? Number(value) : undefined;
+      if (n !== undefined && Number.isFinite(n)) return n;
+    }
+  }
+  return undefined;
+}
+/** Relay channel state as the device reports it, e.g. "relay_1": true. Undefined until the device says something. */
+export function relayStateFrom(
+  reports: DevicePayload[],
+  uid: DeviceUid,
+  channel: number,
+): boolean | undefined {
+  const wanted = [
+    `relay${channel}`,
+    `relay${channel}state`,
+    `relay${channel}status`,
+    `channel${channel}`,
+    `channel${channel}state`,
+    `channel${channel}status`,
+  ];
+  for (const report of reports) {
+    if (report.Uid !== uid) continue;
+    for (const [name, value] of Object.entries(report.values)) {
+      if (wanted.includes(normField(name))) return isTruthyField(value);
+    }
+  }
+  return undefined;
 }
 
 /** The field a device reported that best matches the name we were asked for. */
-export function findFieldName(values: Record<string, FieldValue>, wanted: string): string | undefined {
+export function findFieldName(
+  values: Record<string, FieldValue>,
+  wanted: string,
+): string | undefined {
   if (wanted in values) return wanted;
   const w = normField(wanted);
   if (!w) return undefined;
@@ -157,7 +180,10 @@ export function findFieldName(values: Record<string, FieldValue>, wanted: string
 }
 
 /** Value of one field from one payload, whatever that field is actually called. */
-export function findFieldValue(values: Record<string, FieldValue>, wanted: string): FieldValue | undefined {
+export function findFieldValue(
+  values: Record<string, FieldValue>,
+  wanted: string,
+): FieldValue | undefined {
   const key = findFieldName(values, wanted);
   return key === undefined ? undefined : values[key];
 }
@@ -183,7 +209,9 @@ const FIELD_ALIASES: Record<string, string[]> = {
 
 /** Best-guess field name for a built-in sensor, from the fields a device has already reported. */
 export function guessField(kind: string, fields: string[]): string {
-  const bag: Record<string, FieldValue> = Object.fromEntries(fields.map((f) => [f, 0 as FieldValue]));
+  const bag: Record<string, FieldValue> = Object.fromEntries(
+    fields.map((f) => [f, 0 as FieldValue]),
+  );
   for (const alias of FIELD_ALIASES[kind] ?? [kind]) {
     const hit = findFieldName(bag, alias);
     if (hit !== undefined) return hit;
@@ -197,26 +225,51 @@ function toPayload(o: unknown): DevicePayload | null {
   const uidKey = Object.keys(rec).find((k) => normField(k) === "uid");
   if (!uidKey) return null;
   const rawUid = rec[uidKey];
-  if (typeof rawUid === "string" ? rawUid.trim() === "" : typeof rawUid !== "number" || !Number.isFinite(rawUid)) return null;
+  if (
+    typeof rawUid === "string"
+      ? rawUid.trim() === ""
+      : typeof rawUid !== "number" || !Number.isFinite(rawUid)
+  )
+    return null;
   const uid = toUid(rawUid as string | number);
   const tsKey = Object.keys(rec).find((k) => normField(k) === "ts");
   const values: Record<string, FieldValue> = {};
   for (const [k, v] of Object.entries(rec)) {
     if (k === uidKey || k === tsKey) continue;
-    if (typeof v === "number") { if (Number.isFinite(v)) values[k] = v; continue; }
-    if (typeof v === "boolean") { values[k] = v ? 1 : 0; continue; }
-    if (typeof v === "string") { const t = v.trim(); if (t) values[k] = isNumericText(t) ? Number(t) : t; continue; }
+    if (typeof v === "number") {
+      if (Number.isFinite(v)) values[k] = v;
+      continue;
+    }
+    if (typeof v === "boolean") {
+      values[k] = v ? 1 : 0;
+      continue;
+    }
+    if (typeof v === "string") {
+      const t = v.trim();
+      if (t) values[k] = isNumericText(t) ? Number(t) : t;
+      continue;
+    }
     // null, missing or nested values: nothing to display
   }
-  return { Uid: uid, ...(tsKey !== undefined && rec[tsKey] != null ? { ts: String(rec[tsKey]) } : {}), values };
+  return {
+    Uid: uid,
+    ...(tsKey !== undefined && rec[tsKey] != null ? { ts: String(rec[tsKey]) } : {}),
+    values,
+  };
 }
 
 /** Parse one payload, a JSON array, or several comma-separated objects. Invalid items are dropped. */
 export function parseDevicePayloads(raw: string): DevicePayload[] {
   const text = raw.trim().replace(/,\s*$/, "");
   let data: unknown;
-  try { data = JSON.parse(text); } catch {
-    try { data = JSON.parse(`[${text}]`); } catch { return []; }
+  try {
+    data = JSON.parse(text);
+  } catch {
+    try {
+      data = JSON.parse(`[${text}]`);
+    } catch {
+      return [];
+    }
   }
   const list = Array.isArray(data) ? data : [data];
   return list.map(toPayload).filter((p): p is DevicePayload => p !== null);
@@ -243,7 +296,11 @@ export function simulateDevicePayload(uid: DeviceUid, prev?: DevicePayload): Dev
 export function serverEventToPayload(event: unknown): DevicePayload | null {
   if (!event || typeof event !== "object") return null;
   const e = event as Record<string, unknown>;
-  const body = (e["data"] && typeof e["data"] === "object" && !Array.isArray(e["data"]) ? { ...e, ...(e["data"] as object) } : e) as Record<string, unknown>;
+  const body = (
+    e["data"] && typeof e["data"] === "object" && !Array.isArray(e["data"])
+      ? { ...e, ...(e["data"] as object) }
+      : e
+  ) as Record<string, unknown>;
   const rawUid = body["device_uid"] ?? body["uid"] ?? body["Uid"];
   if ((typeof rawUid !== "string" || !rawUid.trim()) && typeof rawUid !== "number") return null;
   const flat: Record<string, unknown> = {};

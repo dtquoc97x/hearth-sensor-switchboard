@@ -8,6 +8,7 @@ import {
   register,
   registerDevice,
   saveDashboard,
+  setThreshold,
 } from "@/lib/server-api";
 
 const jsonResponse = (body: unknown, status = 200) =>
@@ -132,5 +133,37 @@ describe("dashboard layout", () => {
     expect(url).toBe("http://localhost:8001/api/dashboard");
     expect(init?.method).toBe("PUT");
     expect(JSON.parse(String(init?.body))).toEqual({ layout: [{ id: "m-1", type: "fan" }] });
+  });
+});
+
+describe("setThreshold", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("sends a set_threshold command with on/off values and source", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse({ command_id: "c-1", status: "pending" }));
+
+    await setThreshold(868225062598433, {
+      channel: 2,
+      onThreshold: 28,
+      offThreshold: 26,
+      enabled: true,
+      sourceUid: 868225062598432,
+      sourceField: "temperature",
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("http://localhost:8001/api/devices/868225062598433/commands");
+    const body = JSON.parse(String(init?.body));
+    expect(body.command).toBe("set_threshold");
+    expect(body.parameters).toEqual({
+      channel: 2,
+      on_threshold: 28,
+      off_threshold: 26,
+      enabled: true,
+      source_uid: "868225062598432",
+      source_field: "temperature",
+    });
   });
 });
