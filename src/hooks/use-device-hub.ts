@@ -1,7 +1,21 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { findFieldValue, simulateDevicePayload, toUid, type DevicePayload, type DeviceUid, type FieldValue } from "@/lib/iot";
+import {
+  findFieldValue,
+  simulateDevicePayload,
+  toUid,
+  type DevicePayload,
+  type DeviceUid,
+  type FieldValue,
+} from "@/lib/iot";
 
-export type Device = { id: string; name: string; uid: DeviceUid; simulate: boolean; remote?: boolean };
+export type Device = {
+  id: string;
+  name: string;
+  uid: DeviceUid;
+  simulate: boolean;
+  remote?: boolean;
+  ownerId?: string | null;
+};
 export type DeviceLogEntry = DevicePayload & { id: string; time: string };
 /** One command lifecycle update pushed by the server over the WebSocket. */
 export type CommandEvent = {
@@ -32,7 +46,9 @@ function load() {
     const raw = localStorage.getItem(KEY);
     // Command events are transient: replayed ones would duplicate activity lines.
     if (raw) state = { ...empty, commands: [], ...JSON.parse(raw) };
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 function set(fn: (h: Hub) => Hub) {
   state = fn(state);
@@ -40,13 +56,22 @@ function set(fn: (h: Hub) => Hub) {
   localStorage.setItem(KEY, JSON.stringify({ devices, log }));
   listeners.forEach((l) => l());
 }
-const subscribe = (l: () => void) => { load(); listeners.add(l); return () => listeners.delete(l); };
+const subscribe = (l: () => void) => {
+  load();
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
 
 /** Every reading field a device has reported so far. */
-export const fieldsFor = (log: DeviceLogEntry[], uid: DeviceUid) =>
-  [...new Set(log.filter((e) => e.Uid === uid).flatMap((e) => Object.keys(e.values)))];
+export const fieldsFor = (log: DeviceLogEntry[], uid: DeviceUid) => [
+  ...new Set(log.filter((e) => e.Uid === uid).flatMap((e) => Object.keys(e.values))),
+];
 /** Latest value of one field from one device, whatever the field is actually called in the payload. */
-export const latestValue = (log: DeviceLogEntry[], uid: DeviceUid, field: string): FieldValue | undefined => {
+export const latestValue = (
+  log: DeviceLogEntry[],
+  uid: DeviceUid,
+  field: string,
+): FieldValue | undefined => {
   for (const e of log) {
     if (e.Uid !== uid) continue;
     const v = findFieldValue(e.values, field);
@@ -58,22 +83,49 @@ export const latestFor = (log: DeviceLogEntry[], uid: DeviceUid) => log.find((e)
 
 export const hub = {
   addDevice: (name: string, uid: DeviceUid) =>
-    set((h) => ({ ...h, devices: [...h.devices, { id: `d-${crypto.randomUUID().slice(0, 8)}`, name, uid, simulate: true }] })),
+    set((h) => ({
+      ...h,
+      devices: [
+        ...h.devices,
+        { id: `d-${crypto.randomUUID().slice(0, 8)}`, name, uid, simulate: true },
+      ],
+    })),
   removeDevice: (id: string) =>
     set((h) => {
       return { ...h, devices: h.devices.filter((x) => x.id !== id) };
     }),
-  toggleSimulate: (id: string) => set((h) => ({ ...h, devices: h.devices.map((d) => (d.id === id ? { ...d, simulate: !d.simulate } : d)) })),
+  toggleSimulate: (id: string) =>
+    set((h) => ({
+      ...h,
+      devices: h.devices.map((d) => (d.id === id ? { ...d, simulate: !d.simulate } : d)),
+    })),
   pushPayload: (p: DevicePayload) =>
-    set((h) => ({ ...h, log: [{ ...p, id: crypto.randomUUID(), time: new Date().toLocaleTimeString([], { hour12: false }) }, ...h.log].slice(0, MAX_LOG) })),
+    set((h) => ({
+      ...h,
+      log: [
+        {
+          ...p,
+          id: crypto.randomUUID(),
+          time: new Date().toLocaleTimeString([], { hour12: false }),
+        },
+        ...h.log,
+      ].slice(0, MAX_LOG),
+    })),
   /** Add or rename devices registered on the home server; their data comes from the server, not simulation. */
-  syncRemote: (list: { uid: DeviceUid; name: string }[]) =>
+  syncRemote: (list: { uid: DeviceUid; name: string; ownerId?: string | null }[]) =>
     set((h) => {
-      let devices : Device[] = [];
+      const devices: Device[] = [];
       for (const r of list) {
-         devices.push({ id: `d-${crypto.randomUUID().slice(0, 8)}`, name: r.name, uid: toUid(r.uid), simulate: false, remote: true });
+        devices.push({
+          id: `d-${crypto.randomUUID().slice(0, 8)}`,
+          name: r.name,
+          uid: toUid(r.uid),
+          simulate: false,
+          remote: true,
+          ownerId: r.ownerId ?? null,
+        });
       }
-      return { ...h, devices : devices };
+      return { ...h, devices: devices };
     }),
   clearLog: () => set((h) => ({ ...h, log: [] })),
   /** Command status updates from the server, newest first. */
@@ -86,16 +138,30 @@ let users = 0;
 
 /** Shared device store (saved on this device) with a simulated feed for devices that have simulation on. */
 export function useDeviceHub(): Hub {
-  const h = useSyncExternalStore(subscribe, () => state, () => empty);
+  const h = useSyncExternalStore(
+    subscribe,
+    () => state,
+    () => empty,
+  );
   useEffect(() => {
     load();
     users++;
     if (!timer) {
       timer = setInterval(() => {
-        state.devices.filter((d) => d.simulate).forEach((d) => hub.pushPayload(simulateDevicePayload(d.uid, latestFor(state.log, d.uid))));
+        state.devices
+          .filter((d) => d.simulate)
+          .forEach((d) =>
+            hub.pushPayload(simulateDevicePayload(d.uid, latestFor(state.log, d.uid))),
+          );
       }, 3000);
     }
-    return () => { users--; if (!users && timer) { clearInterval(timer); timer = null; } };
+    return () => {
+      users--;
+      if (!users && timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
   }, []);
   return h;
 }
