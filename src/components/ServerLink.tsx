@@ -16,6 +16,7 @@ export function ServerLink() {
 
   useEffect(() => {
     if (!conn.url || !conn.token) {
+      hub.clearRemoteData();
       setLinkStatus("off");
       return;
     }

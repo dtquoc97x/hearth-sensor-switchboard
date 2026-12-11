@@ -1,5 +1,5 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -41,32 +41,53 @@ function DeviceDetailPage() {
   const [users, setUsers] = useState<ServerUser[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const telemetryRequest = useRef(0);
+  const deviceRequest = useRef(0);
 
   const loadDevice = async () => {
+    const request = ++deviceRequest.current;
     setBusy(true);
     try {
-      setDevice(await getDevice(uid));
-      setCommands(await listCommands(uid));
+      const nextDevice = await getDevice(uid);
+      const nextCommands = await listCommands(uid);
+      if (request !== deviceRequest.current) return;
+      setDevice(nextDevice);
+      setCommands(nextCommands);
       setErr("");
     } catch (error) {
+      if (request !== deviceRequest.current) return;
+      setDevice(null);
+      setCommands([]);
       setErr((error as Error).message);
     } finally {
-      setBusy(false);
+      if (request === deviceRequest.current) setBusy(false);
     }
   };
 
   const loadTelemetry = async (nextPage: number) => {
+    const request = ++telemetryRequest.current;
     try {
       const result = await getTelemetry(uid, nextPage, PAGE_SIZE);
+      if (request !== telemetryRequest.current) return;
       setItems(result.items);
       setTotal(result.total);
       setPage(result.page);
+      setErr("");
     } catch (error) {
+      if (request !== telemetryRequest.current) return;
+      setItems([]);
+      setTotal(0);
       setErr((error as Error).message);
     }
   };
 
   useEffect(() => {
+    setDevice(null);
+    setCommands([]);
+    setItems([]);
+    setTotal(0);
+    setPage(1);
+    setErr("");
     void loadDevice();
     void loadTelemetry(1);
     if (isAdmin)

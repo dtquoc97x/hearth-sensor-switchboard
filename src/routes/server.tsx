@@ -77,6 +77,7 @@ function ServerPage() {
           setMsg("");
           try {
             await login(url, username, password);
+            hub.clearRemoteData();
             setPassword("");
             setMsg("Signed in.");
             navigate({ to: "/" });

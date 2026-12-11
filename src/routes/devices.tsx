@@ -84,7 +84,6 @@ function DevicesPage() {
     setBusy(true);
     try {
       await registerDevice(uid, name);
-      hub.addDevice(name, uid);
       await refresh();
       setErr("");
     } catch (e) {
@@ -177,7 +176,7 @@ function DevicesPage() {
                       {d.name}
                     </Link>
                     <p className="readout text-xs text-muted-foreground">UID {d.uid}</p>
-                    {isAdmin && (
+                    {isAdmin && d.remote && (
                       <select
                         aria-label={`Owner of ${d.name}`}
                         value={d.ownerId ?? ""}
