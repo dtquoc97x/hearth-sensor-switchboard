@@ -7,12 +7,27 @@ import { listDevices, setLinkStatus, useServerConn, wsUrl } from "@/lib/server-a
 export function ServerLink() {
   const { conn } = useServerConn();
   const { devices } = useDeviceHub();
-  const remoteKey = devices.filter((d) => d.remote).map((d) => String(d.uid)).sort().join("|");
+  const remoteKey = devices
+    .filter((d) => d.remote)
+    .map((d) => String(d.uid))
+    .sort()
+    .join("|");
   const ws = useRef<WebSocket | null>(null);
 
   useEffect(() => {
-    if (!conn.url || !conn.token) { setLinkStatus("off"); return; }
-    listDevices().then((list) => hub.syncRemote(list.map((d) => ({ uid: d.uid, name: d.name })))).catch(() => setLinkStatus("error"));
+    if (!conn.url || !conn.token) {
+      setLinkStatus("off");
+      return;
+    }
+    const sync = () =>
+      listDevices()
+        .then((list) =>
+          hub.syncRemote(list.map((d) => ({ uid: d.uid, name: d.name, ownerId: d.owner_id }))),
+        )
+        .catch(() => setLinkStatus("error"));
+    void sync();
+    const id = setInterval(sync, 60_000);
+    return () => clearInterval(id);
   }, [conn.url, conn.token]);
 
   useEffect(() => {
@@ -26,15 +41,27 @@ export function ServerLink() {
       ws.current = sock;
       sock.onopen = () => {
         setLinkStatus("live");
-        sock.send(JSON.stringify({ action: "subscribe", devices: remoteKey ? remoteKey.split("|") : [], entities: [] }));
-        ping = setInterval(() => sock.readyState === 1 && sock.send(JSON.stringify({ action: "ping" })), 25000);
+        sock.send(
+          JSON.stringify({
+            action: "subscribe",
+            devices: remoteKey ? remoteKey.split("|") : [],
+            entities: [],
+          }),
+        );
+        ping = setInterval(
+          () => sock.readyState === 1 && sock.send(JSON.stringify({ action: "ping" })),
+          25000,
+        );
       };
       sock.onmessage = (m) => {
         try {
           const ev = JSON.parse(String(m.data));
           const kind = ev.type ?? ev.event;
           if (kind === "command") {
-            const data = (ev.data && typeof ev.data === "object" ? ev.data : {}) as Record<string, unknown>;
+            const data = (ev.data && typeof ev.data === "object" ? ev.data : {}) as Record<
+              string,
+              unknown
+            >;
             const id = data["command_id"];
             if (typeof id !== "string" || !id) return;
             hub.pushCommandEvent({
@@ -49,7 +76,9 @@ export function ServerLink() {
           if (kind && kind !== "telemetry" && kind !== "snapshot") return;
           const p = serverEventToPayload(ev);
           if (p) hub.pushPayload(p);
-        } catch { /* ignore malformed message */ }
+        } catch {
+          /* ignore malformed message */
+        }
       };
       sock.onclose = (e) => {
         clearInterval(ping);
@@ -59,7 +88,12 @@ export function ServerLink() {
       };
     };
     open();
-    return () => { stop = true; clearTimeout(retry); clearInterval(ping); ws.current?.close(); };
+    return () => {
+      stop = true;
+      clearTimeout(retry);
+      clearInterval(ping);
+      ws.current?.close();
+    };
   }, [conn, remoteKey]);
 
   return null;

@@ -81,6 +81,32 @@ export const latestValue = (
 };
 export const latestFor = (log: DeviceLogEntry[], uid: DeviceUid) => log.find((e) => e.Uid === uid);
 
+/** Merge server devices by uid, keep local simulated devices, drop stale remote ones. */
+export function mergeRemoteDevices(
+  current: Device[],
+  remote: { uid: DeviceUid; name: string; ownerId?: string | null }[],
+): Device[] {
+  const previous = new Map(current.filter((d) => d.remote).map((d) => [String(d.uid), d]));
+  const local = current.filter((d) => !d.remote);
+  const nextRemote = remote.map((r) => {
+    const uid = toUid(r.uid);
+    const existing = previous.get(String(uid));
+    return {
+      id: existing?.id ?? `d-${crypto.randomUUID().slice(0, 8)}`,
+      name: r.name,
+      uid,
+      simulate: false,
+      remote: true,
+      ownerId: r.ownerId ?? null,
+    } satisfies Device;
+  });
+  return [...local, ...nextRemote];
+}
+
+function remoteUids(devices: Device[]): Set<string> {
+  return new Set(devices.filter((d) => d.remote).map((d) => String(d.uid)));
+}
+
 export const hub = {
   addDevice: (name: string, uid: DeviceUid) =>
     set((h) => ({
@@ -114,19 +140,23 @@ export const hub = {
   /** Add or rename devices registered on the home server; their data comes from the server, not simulation. */
   syncRemote: (list: { uid: DeviceUid; name: string; ownerId?: string | null }[]) =>
     set((h) => {
-      const devices: Device[] = [];
-      for (const r of list) {
-        devices.push({
-          id: `d-${crypto.randomUUID().slice(0, 8)}`,
-          name: r.name,
-          uid: toUid(r.uid),
-          simulate: false,
-          remote: true,
-          ownerId: r.ownerId ?? null,
-        });
-      }
-      return { ...h, devices: devices };
+      const devices = mergeRemoteDevices(h.devices, list);
+      const keep = remoteUids(devices);
+      const removed = remoteUids(h.devices);
+      for (const uid of keep) removed.delete(uid);
+      return { ...h, devices, log: h.log.filter((e) => !removed.has(String(e.Uid))) };
     }),
+  /** Remove every remote device and its cached readings, keeping local simulation devices. */
+  clearRemoteData: () =>
+    set((h) => {
+      const removed = remoteUids(h.devices);
+      return {
+        ...h,
+        devices: h.devices.filter((d) => !d.remote),
+        log: h.log.filter((e) => !removed.has(String(e.Uid))),
+      };
+    }),
+  snapshot: () => state,
   clearLog: () => set((h) => ({ ...h, log: [] })),
   /** Command status updates from the server, newest first. */
   pushCommandEvent: (ev: CommandEvent) =>
