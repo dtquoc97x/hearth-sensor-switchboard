@@ -5,7 +5,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { hub } from "@/hooks/use-device-hub";
-import { listDevices, login, logout, normalizeUrl, setConn, useServerConn } from "@/lib/server-api";
+import {
+  deleteUser,
+  listDevices,
+  listUsers,
+  login,
+  logout,
+  normalizeUrl,
+  setConn,
+  useServerConn,
+  type ServerUser,
+} from "@/lib/server-api";
 
 export const Route = createFileRoute("/server")({
   head: () => ({
@@ -35,9 +45,35 @@ function ServerPage() {
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [users, setUsers] = useState<ServerUser[]>([]);
+  const [usersMsg, setUsersMsg] = useState("");
   useEffect(() => setUrl(conn.url), [conn.url]);
   const signedIn = !!conn.token;
+  const isAdmin = conn.role === "admin";
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    listUsers()
+      .then(setUsers)
+      .catch(() => setUsers([]));
+  }, [isAdmin]);
+
+  const removeUser = async (user: ServerUser) => {
+    if (!confirm(`Delete account "${user.username}"? Their devices become unassigned.`)) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await deleteUser(user.id);
+      setUsers(await listUsers());
+      setUsersMsg(`Deleted ${user.username}. Devices are now unassigned.`);
+    } catch (error) {
+      setUsersMsg((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const sync = async () => {
     setBusy(true);
     try {
@@ -143,9 +179,16 @@ function ServerPage() {
               </Button>
             </>
           ) : (
-            <Button type="submit" disabled={busy || !url.trim() || !username || !password}>
-              <LogIn /> Sign in
-            </Button>
+            <>
+              <Button type="submit" disabled={busy || !url.trim() || !username || !password}>
+                <LogIn /> Sign in
+              </Button>
+              <Button variant="outline" asChild>
+                <Link to="/register" onClick={() => setConn({ url: normalizeUrl(url) })}>
+                  Create account
+                </Link>
+              </Button>
+            </>
           )}
         </div>
         {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
@@ -155,6 +198,35 @@ function ServerPage() {
           “Switch real relay on” (needs the operator role).
         </p>
       </form>
+
+      {signedIn && isAdmin && (
+        <section className="panel flex flex-col gap-3 p-6">
+          <h2 className="text-lg font-semibold">Users</h2>
+          <p className="text-xs text-muted-foreground">
+            Deleting an account unassigns its devices and removes its automations.
+          </p>
+          {usersMsg && <p className="text-sm text-muted-foreground">{usersMsg}</p>}
+          <ul className="flex flex-col divide-y">
+            {users.map((user) => (
+              <li key={user.id} className="flex items-center justify-between gap-3 py-2">
+                <div>
+                  <p className="font-medium">{user.username}</p>
+                  <p className="readout text-xs text-muted-foreground">{user.role}</p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy || user.username === conn.username}
+                  onClick={() => removeUser(user)}
+                >
+                  Delete
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </main>
   );
 }

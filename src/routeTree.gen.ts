@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DevicesRouteImport } from './routes/devices'
+import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ServerRouteImport } from './routes/server'
 import { Route as DevicesUidRouteImport } from './routes/devices.$uid'
 
@@ -22,6 +23,11 @@ const IndexRoute = IndexRouteImport.update({
 const DevicesRoute = DevicesRouteImport.update({
   id: '/devices',
   path: '/devices',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RegisterRoute = RegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ServerRoute = ServerRouteImport.update({
@@ -38,12 +44,14 @@ const DevicesUidRoute = DevicesUidRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/devices': typeof DevicesRouteWithChildren
+  '/register': typeof RegisterRoute
   '/server': typeof ServerRoute
   '/devices/$uid': typeof DevicesUidRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/devices': typeof DevicesRouteWithChildren
+  '/register': typeof RegisterRoute
   '/server': typeof ServerRoute
   '/devices/$uid': typeof DevicesUidRoute
 }
@@ -51,20 +59,22 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/devices': typeof DevicesRouteWithChildren
+  '/register': typeof RegisterRoute
   '/server': typeof ServerRoute
   '/devices/$uid': typeof DevicesUidRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/devices' | '/server' | '/devices/$uid'
+  fullPaths: '/' | '/devices' | '/register' | '/server' | '/devices/$uid'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/devices' | '/server' | '/devices/$uid'
-  id: '__root__' | '/' | '/devices' | '/server' | '/devices/$uid'
+  to: '/' | '/devices' | '/register' | '/server' | '/devices/$uid'
+  id: '__root__' | '/' | '/devices' | '/register' | '/server' | '/devices/$uid'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DevicesRoute: typeof DevicesRouteWithChildren
+  RegisterRoute: typeof RegisterRoute
   ServerRoute: typeof ServerRoute
 }
 
@@ -82,6 +92,13 @@ declare module '@tanstack/react-router' {
       path: '/devices'
       fullPath: '/devices'
       preLoaderRoute: typeof DevicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/register': {
+      id: '/register'
+      path: '/register'
+      fullPath: '/register'
+      preLoaderRoute: typeof RegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/server': {
@@ -115,6 +132,7 @@ const DevicesRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DevicesRoute: DevicesRouteWithChildren,
+  RegisterRoute: RegisterRoute,
   ServerRoute: ServerRoute,
 }
 export const routeTree = rootRouteImport
