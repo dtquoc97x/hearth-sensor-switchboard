@@ -1,9 +1,40 @@
 import { createFileRoute, redirect, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Cpu, Eye, Fan, LayoutGrid, Lightbulb, Radio, RotateCcw, Server } from "lucide-react";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import {
+  Check,
+  Cpu,
+  Eye,
+  Fan,
+  LayoutGrid,
+  Lightbulb,
+  Radio,
+  RotateCcw,
+  Server,
+} from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+} from "@dnd-kit/sortable";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { SensorTile } from "@/components/dashboard/SensorTile";
@@ -14,10 +45,32 @@ import { latestValue, useDeviceHub } from "@/hooks/use-device-hub";
 import { getConn, getDashboard, saveDashboard, sendRelay, useServerConn } from "@/lib/server-api";
 import { SENSOR_META } from "@/components/dashboard/sensorMeta";
 import { cn } from "@/lib/utils";
-import { fanWatts, isNumericText, isTruthyField, lightWatts, resolveRelayInputs, type Relay, type DataSource } from "@/lib/iot";
 import {
-  BOOLEAN_SENSORS, addLog, clockNow, commandLog, defaultModules, initialSim, moduleTitle, parseModules, parseSavedModules, sensorOffset, tick, moduleActivity,
-  type Module, type RelayModule, type SensorModule, type SimState,
+  fanWatts,
+  isNumericText,
+  isTruthyField,
+  lightWatts,
+  resolveRelayInputs,
+  type Relay,
+  type DataSource,
+} from "@/lib/iot";
+import {
+  BOOLEAN_SENSORS,
+  addLog,
+  clockNow,
+  commandLog,
+  defaultModules,
+  initialSim,
+  moduleTitle,
+  parseModules,
+  parseSavedModules,
+  sensorOffset,
+  tick,
+  moduleActivity,
+  type Module,
+  type RelayModule,
+  type SensorModule,
+  type SimState,
 } from "@/lib/modules";
 
 const STORAGE_KEY = "homebase.layout.v1";
@@ -28,12 +81,14 @@ export const Route = createFileRoute("/")({
       { title: "Homebase — Smart Home IoT Dashboard" },
       {
         name: "description",
-        content: "Live smart home sensors and relay control for your fan and light, with automatic rules.",
+        content:
+          "Live smart home sensors and relay control for your fan and light, with automatic rules.",
       },
       { property: "og:title", content: "Homebase — Smart Home IoT Dashboard" },
       {
         property: "og:description",
-        content: "Monitor temperature, air quality, motion and more, and switch your fan and light relays.",
+        content:
+          "Monitor temperature, air quality, motion and more, and switch your fan and light relays.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -56,13 +111,17 @@ function Dashboard() {
   const deviceHub = useDeviceHub();
   const server = useServerConn();
   const reports = useRef(deviceHub.log);
-  useEffect(() => { reports.current = deviceHub.log; }, [deviceHub.log]);
+  useEffect(() => {
+    reports.current = deviceHub.log;
+  }, [deviceHub.log]);
 
   useEffect(() => {
     let cancelled = false;
     const local = parseSavedModules(localStorage.getItem(STORAGE_KEY));
     const apply = (modules: Module[]) => setS((p) => ({ ...p, modules }));
-    const fallback = () => { if (local) apply(local); };
+    const fallback = () => {
+      if (local) apply(local);
+    };
 
     // Signed in: the layout follows the user across browsers. Local copy is the offline fallback,
     // and the first sign-in uploads whatever this browser already had.
@@ -71,12 +130,20 @@ function Dashboard() {
         .then(({ layout }) => {
           if (cancelled) return;
           const stored = parseModules(layout);
-          if (stored) { apply(stored); return; }
+          if (stored) {
+            apply(stored);
+            return;
+          }
           fallback();
-          if (local) saveDashboard(local).catch(() => { /* offline: keep local only */ });
+          if (local)
+            saveDashboard(local).catch(() => {
+              /* offline: keep local only */
+            });
         })
         .catch(fallback)
-        .finally(() => { if (!cancelled) setLoaded(true); });
+        .finally(() => {
+          if (!cancelled) setLoaded(true);
+        });
     } else {
       fallback();
       setLoaded(true);
@@ -88,7 +155,10 @@ function Dashboard() {
       setClock(clockNow());
     }, 2000);
     setClock(clockNow());
-    return () => { cancelled = true; clearInterval(id); };
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, []);
 
   // Send every on/off change (manual or automatic) of a linked panel to the real relay on the home server.
@@ -103,8 +173,22 @@ function Dashboard() {
       sentRelay.current[m.id] = key;
       if (first || !getConn().token) continue;
       sendRelay(m.control.uid, m.control.channel, m.relay.on)
-        .then(() => setS((p) => ({ ...p, log: addLog(p.log, `${m.name}: relay command sent (${m.relay.on ? "on" : "off"})`, m.relay.on ? "on" : "off") })))
-        .catch((err: Error) => setS((p) => ({ ...p, log: addLog(p.log, `${m.name}: relay command failed — ${err.message}`, "alert") })));
+        .then(() =>
+          setS((p) => ({
+            ...p,
+            log: addLog(
+              p.log,
+              `${m.name}: relay command sent (${m.relay.on ? "on" : "off"})`,
+              m.relay.on ? "on" : "off",
+            ),
+          })),
+        )
+        .catch((err: Error) =>
+          setS((p) => ({
+            ...p,
+            log: addLog(p.log, `${m.name}: relay command failed — ${err.message}`, "alert"),
+          })),
+        );
     }
   }, [s.modules, loaded]);
 
@@ -114,7 +198,9 @@ function Dashboard() {
     if (!getConn().token) return;
     // Debounced: drag, toggle and edit all funnel into one save per burst.
     const timer = setTimeout(() => {
-      saveDashboard(s.modules as unknown as Record<string, unknown>[]).catch(() => { /* offline: local copy stays authoritative */ });
+      saveDashboard(s.modules as unknown as Record<string, unknown>[]).catch(() => {
+        /* offline: local copy stays authoritative */
+      });
     }, 800);
     return () => clearTimeout(timer);
   }, [s.modules, loaded]);
@@ -128,7 +214,8 @@ function Dashboard() {
     setS((p) => {
       let log = p.log;
       for (const c of fresh) {
-        const name = deviceHub.devices.find((d) => String(d.uid) === String(c.uid))?.name ?? `UID ${c.uid}`;
+        const name =
+          deviceHub.devices.find((d) => String(d.uid) === String(c.uid))?.name ?? `UID ${c.uid}`;
         const line = commandLog(c, name);
         log = addLog(log, line.text, line.tone);
       }
@@ -136,43 +223,93 @@ function Dashboard() {
     });
   }, [deviceHub.commands, deviceHub.devices]);
 
-  const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const [editTarget, setEditTarget] = useState<RelayModule | SensorModule | null>(null);
   const r = s.readings;
   const visible = s.modules.filter((m) => !m.hidden);
   const hidden = s.modules.filter((m) => m.hidden);
-  const fanThreshold = (s.modules.find((m) => m.type === "fan") as RelayModule | undefined)?.threshold ?? 28;
-  const luxThreshold = (s.modules.find((m) => m.type === "light") as RelayModule | undefined)?.threshold ?? 150;
-  const alerts = s.modules.filter((m) => m.type === "sensor" && ["door", "smoke", "leak"].includes(m.kind) && s.flags[m.id]).length;
+  const fanThreshold =
+    (s.modules.find((m) => m.type === "fan") as RelayModule | undefined)?.threshold ?? 28;
+  const luxThreshold =
+    (s.modules.find((m) => m.type === "light") as RelayModule | undefined)?.threshold ?? 150;
+  const alerts = s.modules.filter(
+    (m) => m.type === "sensor" && ["door", "smoke", "leak"].includes(m.kind) && s.flags[m.id],
+  ).length;
   const online = s.modules.filter((m) => m.type !== "chart" && m.type !== "activity").length;
 
   const update = (id: string, fn: (m: Module) => Module, msg?: [string, "on" | "off" | "alert"]) =>
-    setS((p) => ({ ...p, modules: p.modules.map((m) => (m.id === id ? fn(m) : m)), log: msg ? addLog(p.log, ...msg) : p.log }));
+    setS((p) => ({
+      ...p,
+      modules: p.modules.map((m) => (m.id === id ? fn(m) : m)),
+      log: msg ? addLog(p.log, ...msg) : p.log,
+    }));
   const setRelay = (m: RelayModule, patch: Partial<Relay>, msg?: string) =>
-    update(m.id, (x) => ({ ...(x as RelayModule), relay: { ...(x as RelayModule).relay, ...patch } }), msg ? [msg, patch.on === false ? "off" : "on"] : undefined);
+    update(
+      m.id,
+      (x) => ({ ...(x as RelayModule), relay: { ...(x as RelayModule).relay, ...patch } }),
+      msg ? [msg, patch.on === false ? "off" : "on"] : undefined,
+    );
   const setHidden = (id: string, value: boolean) => update(id, (m) => ({ ...m, hidden: value }));
-  const remove = (m: Module) => setS((p) => ({ ...p, modules: p.modules.filter((x) => x.id !== m.id), log: addLog(p.log, `${moduleTitle(m)} removed`, "off") }));
+  const remove = (m: Module) =>
+    setS((p) => ({
+      ...p,
+      modules: p.modules.filter((x) => x.id !== m.id),
+      log: addLog(p.log, `${moduleTitle(m)} removed`, "off"),
+    }));
 
   const addDevice = (d: NewDevice) => {
     const id = `${d.kind}-${crypto.randomUUID().slice(0, 8)}`;
     const m: Module =
       d.kind === "fan" || d.kind === "light"
-        ? { id, type: d.kind, name: d.name, room: d.room, hidden: false, sources: d.sources ?? {}, ...(d.control ? { control: d.control } : {}), threshold: d.kind === "fan" ? 28 : 150, relay: { on: false, auto: false, level: d.kind === "fan" ? 2 : 70 } }
-        : { id, type: "sensor", kind: d.kind, name: d.name, room: d.room, hidden: false, ...(d.source ? { source: d.source } : {}) };
-    setS((p) => ({ ...p, modules: [...p.modules, m], log: addLog(p.log, `${d.name} added · ${d.room}`, "on") }));
+        ? {
+            id,
+            type: d.kind,
+            name: d.name,
+            room: d.room,
+            hidden: false,
+            sources: d.sources ?? {},
+            ...(d.control ? { control: d.control } : {}),
+            threshold: d.kind === "fan" ? 28 : 150,
+            relay: { on: false, auto: false, level: d.kind === "fan" ? 2 : 70 },
+          }
+        : {
+            id,
+            type: "sensor",
+            kind: d.kind,
+            name: d.name,
+            room: d.room,
+            hidden: false,
+            ...(d.source ? { source: d.source } : {}),
+          };
+    setS((p) => ({
+      ...p,
+      modules: [...p.modules, m],
+      log: addLog(p.log, `${d.name} added · ${d.room}`, "on"),
+    }));
   };
 
   const saveEdit = (d: NewDevice) => {
     if (!editTarget) return;
-    update(editTarget.id, (m) => {
-      const next = { ...m, name: d.name, room: d.room } as Module;
-      if (next.type === "sensor") {
-        if (d.source) next.source = d.source;
-        else delete next.source;
-      }
-      if (next.type === "fan" || next.type === "light") { next.sources = d.sources ?? {}; if (d.control) next.control = d.control; else delete next.control; }
-      return next;
-    }, [`${d.name} updated`, "on"]);
+    update(
+      editTarget.id,
+      (m) => {
+        const next = { ...m, name: d.name, room: d.room } as Module;
+        if (next.type === "sensor") {
+          if (d.source) next.source = d.source;
+          else delete next.source;
+        }
+        if (next.type === "fan" || next.type === "light") {
+          next.sources = d.sources ?? {};
+          if (d.control) next.control = d.control;
+          else delete next.control;
+        }
+        return next;
+      },
+      [`${d.name} updated`, "on"],
+    );
   };
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
@@ -216,28 +353,49 @@ function Dashboard() {
           label={m.name}
           value={plain ? v : meta.format(num)}
           unit={meta.unit}
-          status={plain ? "ok" : meta.status?.(num, ctx) ?? "ok"}
+          status={plain ? "ok" : (meta.status?.(num, ctx) ?? "ok")}
           progress={typeof v === "number" ? meta.progress?.(v) : undefined}
-          hint={m.source
-            ? `${deviceHub.devices.find((d) => d.uid === m.source?.uid)?.name ?? `UID ${m.source.uid}`} · ${m.source.field}${latestValue(deviceHub.log, m.source.uid, m.source.field) === undefined ? " · no data" : ""}`
-            : meta.hint ? `${meta.hint(num, ctx)} · ${m.room}` : m.room}
+          hint={
+            m.source
+              ? `${deviceHub.devices.find((d) => d.uid === m.source?.uid)?.name ?? `UID ${m.source.uid}`} · ${m.source.field}${latestValue(deviceHub.log, m.source.uid, m.source.field) === undefined ? " · no data" : ""}`
+              : meta.hint
+                ? `${meta.hint(num, ctx)} · ${m.room}`
+                : m.room
+          }
         />
       );
     }
     if (m.type === "fan") {
-      const threshold = m.sources?.threshold ? resolveRelayInputs(m.sources, deviceHub.log, {}).threshold : m.threshold;
+      const threshold = m.sources?.threshold
+        ? resolveRelayInputs(m.sources, deviceHub.log, {}).threshold
+        : m.threshold;
       return (
         <RelayCard
           title={m.name}
           channel={`Relay · ${m.room}`}
           relay={m.relay}
           watts={fanWatts(m.relay)}
-          autoLabel={threshold === undefined ? "Waiting for threshold data · auto stays off" : `Runs when temperature reaches ${threshold} °C`}
-          onToggle={() => setRelay(m, { on: !m.relay.on }, `${m.name} switched ${m.relay.on ? "off" : "on"} manually`)}
-          onAutoChange={(auto) => setRelay(m, { auto }, `${m.name} auto mode ${auto ? "enabled" : "disabled"}`)}
+          autoLabel={
+            threshold === undefined
+              ? "Waiting for threshold data · auto stays off"
+              : `Runs when temperature reaches ${threshold} °C`
+          }
+          onToggle={() =>
+            setRelay(
+              m,
+              { on: !m.relay.on },
+              `${m.name} switched ${m.relay.on ? "off" : "on"} manually`,
+            )
+          }
+          onAutoChange={(auto) =>
+            setRelay(m, { auto }, `${m.name} auto mode ${auto ? "enabled" : "disabled"}`)
+          }
           visual={
             <Fan
-              className={cn("size-10", m.relay.on ? "animate-fan text-signal" : "text-muted-foreground")}
+              className={cn(
+                "size-10",
+                m.relay.on ? "animate-fan text-signal" : "text-muted-foreground",
+              )}
               style={{ ["--fan-duration" as string]: `${1.4 / m.relay.level}s` }}
             />
           }
@@ -253,7 +411,9 @@ function Dashboard() {
                       onClick={() => setRelay(m, { level: lvl })}
                       className={cn(
                         "readout rounded-lg border py-1.5 text-xs transition-colors",
-                        m.relay.level === lvl ? "border-signal bg-signal/10 text-signal" : "text-muted-foreground hover:text-foreground",
+                        m.relay.level === lvl
+                          ? "border-signal bg-signal/10 text-signal"
+                          : "text-muted-foreground hover:text-foreground",
                       )}
                     >
                       {["Low", "Mid", "High"][lvl - 1]}
@@ -261,11 +421,24 @@ function Dashboard() {
                   ))}
                 </div>
               </div>
-              {m.sources?.threshold
-                ? <p className="break-words text-sm text-muted-foreground">{sourceSummary("Threshold", m.sources.threshold)}</p>
-                : <ThresholdSlider label="Auto threshold" unit="°C" min={22} max={34} step={0.5} value={m.threshold}
-                  onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))} />}
-              <p className="break-words text-xs text-muted-foreground">{sourceSummary("Temperature", m.sources?.temperature)}</p>
+              {m.sources?.threshold ? (
+                <p className="break-words text-sm text-muted-foreground">
+                  {sourceSummary("Threshold", m.sources.threshold)}
+                </p>
+              ) : (
+                <ThresholdSlider
+                  label="Auto threshold"
+                  unit="°C"
+                  min={22}
+                  max={34}
+                  step={0.5}
+                  value={m.threshold}
+                  onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))}
+                />
+              )}
+              <p className="break-words text-xs text-muted-foreground">
+                {sourceSummary("Temperature", m.sources?.temperature)}
+              </p>
             </>
           }
         >
@@ -276,29 +449,72 @@ function Dashboard() {
       );
     }
     if (m.type === "light") {
-      const threshold = m.sources?.threshold ? resolveRelayInputs(m.sources, deviceHub.log, {}).threshold : m.threshold;
+      const threshold = m.sources?.threshold
+        ? resolveRelayInputs(m.sources, deviceHub.log, {}).threshold
+        : m.threshold;
       return (
         <RelayCard
           title={m.name}
           channel={`Relay · ${m.room}`}
           relay={m.relay}
           watts={lightWatts(m.relay)}
-          autoLabel={threshold === undefined ? "Waiting for threshold data · auto stays off" : `Turns on with motion when darker than ${threshold} lx`}
-          onToggle={() => setRelay(m, { on: !m.relay.on }, `${m.name} switched ${m.relay.on ? "off" : "on"} manually`)}
-          onAutoChange={(auto) => setRelay(m, { auto }, `${m.name} auto mode ${auto ? "enabled" : "disabled"}`)}
+          autoLabel={
+            threshold === undefined
+              ? "Waiting for threshold data · auto stays off"
+              : `Turns on with motion when darker than ${threshold} lx`
+          }
+          onToggle={() =>
+            setRelay(
+              m,
+              { on: !m.relay.on },
+              `${m.name} switched ${m.relay.on ? "off" : "on"} manually`,
+            )
+          }
+          onAutoChange={(auto) =>
+            setRelay(m, { auto }, `${m.name} auto mode ${auto ? "enabled" : "disabled"}`)
+          }
           visual={
             <Lightbulb
-              className={cn("size-10 transition-all duration-500", m.relay.on ? "text-warning" : "text-muted-foreground")}
-              style={m.relay.on ? { filter: `drop-shadow(0 0 ${8 + m.relay.level / 4}px var(--warning))`, opacity: 0.4 + m.relay.level / 170 } : undefined}
+              className={cn(
+                "size-10 transition-all duration-500",
+                m.relay.on ? "text-warning" : "text-muted-foreground",
+              )}
+              style={
+                m.relay.on
+                  ? {
+                      filter: `drop-shadow(0 0 ${8 + m.relay.level / 4}px var(--warning))`,
+                      opacity: 0.4 + m.relay.level / 170,
+                    }
+                  : undefined
+              }
             />
           }
           config={
             <>
-              <ThresholdSlider label="Brightness" unit="%" min={5} max={100} step={5} value={m.relay.level} onChange={(v) => setRelay(m, { level: v })} />
-              {m.sources?.threshold
-                ? <p className="break-words text-sm text-muted-foreground">{sourceSummary("Threshold", m.sources.threshold)}</p>
-                : <ThresholdSlider label="Darkness threshold" unit="lx" min={20} max={400} step={10} value={m.threshold}
-                  onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))} />}
+              <ThresholdSlider
+                label="Brightness"
+                unit="%"
+                min={5}
+                max={100}
+                step={5}
+                value={m.relay.level}
+                onChange={(v) => setRelay(m, { level: v })}
+              />
+              {m.sources?.threshold ? (
+                <p className="break-words text-sm text-muted-foreground">
+                  {sourceSummary("Threshold", m.sources.threshold)}
+                </p>
+              ) : (
+                <ThresholdSlider
+                  label="Darkness threshold"
+                  unit="lx"
+                  min={20}
+                  max={400}
+                  step={10}
+                  value={m.threshold}
+                  onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))}
+                />
+              )}
               <div className="flex flex-col gap-1 break-words text-xs text-muted-foreground">
                 <p>{sourceSummary("Motion", m.sources?.motion)}</p>
                 <p>{sourceSummary("Light level", m.sources?.lux)}</p>
@@ -307,7 +523,8 @@ function Dashboard() {
           }
         >
           <p className="readout text-sm text-muted-foreground">
-            Brightness <span className="text-lg font-semibold text-foreground">{m.relay.level}%</span>
+            Brightness{" "}
+            <span className="text-lg font-semibold text-foreground">{m.relay.level}%</span>
           </p>
         </RelayCard>
       );
@@ -330,14 +547,49 @@ function Dashboard() {
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="var(--border)" vertical={false} />
-                <XAxis dataKey="t" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickLine={false} axisLine={false} minTickGap={40} />
-                <YAxis yAxisId="t" domain={["dataMin - 1", "dataMax + 1"]} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickLine={false} axisLine={false} />
+                <XAxis
+                  dataKey="t"
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  minTickGap={40}
+                />
+                <YAxis
+                  yAxisId="t"
+                  domain={["dataMin - 1", "dataMax + 1"]}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
                 <YAxis yAxisId="h" orientation="right" hide domain={[20, 100]} />
                 <Tooltip
-                  contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 12, color: "var(--foreground)" }}
+                  contentStyle={{
+                    background: "var(--popover)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 12,
+                    color: "var(--foreground)",
+                  }}
                 />
-                <Area yAxisId="t" type="monotone" dataKey="temperature" name="Temp °C" stroke="var(--chart-1)" fill="url(#gTemp)" strokeWidth={2} isAnimationActive={false} />
-                <Area yAxisId="h" type="monotone" dataKey="humidity" name="Humidity %" stroke="var(--chart-2)" fill="url(#gHum)" strokeWidth={2} isAnimationActive={false} />
+                <Area
+                  yAxisId="t"
+                  type="monotone"
+                  dataKey="temperature"
+                  name="Temp °C"
+                  stroke="var(--chart-1)"
+                  fill="url(#gTemp)"
+                  strokeWidth={2}
+                  isAnimationActive={false}
+                />
+                <Area
+                  yAxisId="h"
+                  type="monotone"
+                  dataKey="humidity"
+                  name="Humidity %"
+                  stroke="var(--chart-2)"
+                  fill="url(#gHum)"
+                  strokeWidth={2}
+                  isAnimationActive={false}
+                />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -348,10 +600,21 @@ function Dashboard() {
       <section className="panel flex flex-col gap-4 p-6">
         <SectionTitle title="Activity" meta={<Radio className="size-4" />} />
         <ul className="flex max-h-64 flex-col gap-3 overflow-y-auto pr-1">
-          {s.log.length === 0 && <li className="text-sm text-muted-foreground">Waiting for events…</li>}
+          {s.log.length === 0 && (
+            <li className="text-sm text-muted-foreground">Waiting for events…</li>
+          )}
           {s.log.map((e) => (
             <li key={e.id} className="flex items-start gap-3 text-sm">
-              <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", e.tone === "on" ? "bg-signal" : e.tone === "alert" ? "bg-destructive" : "bg-muted-foreground")} />
+              <span
+                className={cn(
+                  "mt-1.5 size-2 shrink-0 rounded-full",
+                  e.tone === "on"
+                    ? "bg-signal"
+                    : e.tone === "alert"
+                      ? "bg-destructive"
+                      : "bg-muted-foreground",
+                )}
+              />
               <span className="flex-1">{e.text}</span>
               <span className="readout text-xs text-muted-foreground">{e.time}</span>
             </li>
@@ -374,7 +637,14 @@ function Dashboard() {
         <div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <span className="size-2 rounded-full bg-signal animate-pulse-dot" />
-            <span className="readout">HUB-01 · {online} devices · server {server.status === "live" ? "live" : server.conn.token ? server.status : "not connected"}</span>
+            <span className="readout">
+              HUB-01 · {online} devices · server{" "}
+              {server.status === "live"
+                ? "live"
+                : server.conn.token
+                  ? server.status
+                  : "not connected"}
+            </span>
           </div>
           <h1 className="mt-2 text-4xl font-bold tracking-tight md:text-5xl">Homebase</h1>
         </div>
@@ -382,9 +652,21 @@ function Dashboard() {
           <Stat label="Local time" value={clock || "--:--:--"} />
           <Stat label="Total load" value={`${r.power} W`} />
           <Stat label="Alerts" value={String(alerts)} tone={alerts ? "alert" : "ok"} />
-          <Button variant="outline" asChild className="h-auto self-stretch"><Link to="/devices"><Cpu /> Devices</Link></Button>
-          <Button variant="outline" asChild className="h-auto self-stretch"><Link to="/server"><Server /> Server</Link></Button>
-          <Button variant={editing ? "default" : "outline"} onClick={() => setEditing((e) => !e)} className="h-auto self-stretch">
+          <Button variant="outline" asChild className="h-auto self-stretch">
+            <Link to="/devices">
+              <Cpu /> Devices
+            </Link>
+          </Button>
+          <Button variant="outline" asChild className="h-auto self-stretch">
+            <Link to="/server">
+              <Server /> Server
+            </Link>
+          </Button>
+          <Button
+            variant={editing ? "default" : "outline"}
+            onClick={() => setEditing((e) => !e)}
+            className="h-auto self-stretch"
+          >
             {editing ? <Check /> : <LayoutGrid />} {editing ? "Done" : "Customize"}
           </Button>
         </div>
@@ -393,9 +675,15 @@ function Dashboard() {
       {editing && (
         <div className="panel flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">Drag panels by their handle, hide the ones you don't need, or add new devices.</p>
+            <p className="text-sm text-muted-foreground">
+              Drag panels by their handle, hide the ones you don't need, or add new devices.
+            </p>
             <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setS((p) => ({ ...p, modules: defaultModules() }))}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setS((p) => ({ ...p, modules: defaultModules() }))}
+              >
                 <RotateCcw /> Reset layout
               </Button>
               <AddDeviceDialog onAdd={addDevice} />
@@ -405,8 +693,12 @@ function Dashboard() {
             <div className="flex flex-wrap items-center gap-2 border-t pt-3">
               <span className="text-xs text-muted-foreground">Hidden:</span>
               {hidden.map((m) => (
-                <button key={m.id} type="button" onClick={() => setHidden(m.id, false)}
-                  className="flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs hover:border-signal hover:text-signal">
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setHidden(m.id, false)}
+                  className="flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs hover:border-signal hover:text-signal"
+                >
                   <Eye className="size-3.5" /> {moduleTitle(m)}
                 </button>
               ))}
@@ -417,53 +709,116 @@ function Dashboard() {
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={visible.map((m) => m.id)} strategy={rectSortingStrategy}>
-          <div className={cn("grid grid-flow-dense items-start grid-cols-2 gap-4 md:grid-cols-4 md:gap-6", editing && "gap-y-8 md:gap-y-10 pt-2")}>
+          <div
+            className={cn(
+              "grid grid-flow-dense items-start grid-cols-2 gap-4 md:grid-cols-4 md:gap-6",
+              editing && "gap-y-8 md:gap-y-10 pt-2",
+            )}
+          >
             {visible.map((m) => (
-              <ModuleShell key={m.id} id={m.id} title={moduleTitle(m)} editing={editing} span={span(m)}
+              <ModuleShell
+                key={m.id}
+                id={m.id}
+                title={moduleTitle(m)}
+                editing={editing}
+                span={span(m)}
                 onHide={() => setHidden(m.id, true)}
-                onEdit={m.type === "chart" || m.type === "activity" ? undefined : () => setEditTarget(m as RelayModule | SensorModule)}
-                onRemove={m.type === "chart" || m.type === "activity" ? undefined : () => remove(m)}>
+                onEdit={
+                  m.type === "chart" || m.type === "activity"
+                    ? undefined
+                    : () => setEditTarget(m as RelayModule | SensorModule)
+                }
+                onRemove={m.type === "chart" || m.type === "activity" ? undefined : () => remove(m)}
+              >
                 {renderModule(m)}
               </ModuleShell>
             ))}
           </div>
 
-          <div className="h-[200px] shrink-0 overflow-auto">
-            {renderModule(moduleActivity())}
-          </div>
+          <div className="h-[200px] shrink-0 overflow-auto">{renderModule(moduleActivity())}</div>
         </SortableContext>
       </DndContext>
       <AddDeviceDialog
         trigger={null}
         open={!!editTarget}
         onOpenChange={(o) => !o && setEditTarget(null)}
-        initial={editTarget ? { kind: editTarget.type === "sensor" ? editTarget.kind : editTarget.type, name: editTarget.name, room: editTarget.room, source: editTarget.type === "sensor" ? editTarget.source : undefined, sources: editTarget.type !== "sensor" ? editTarget.sources : undefined, control: editTarget.type !== "sensor" ? editTarget.control : undefined } : undefined}
+        initial={
+          editTarget
+            ? {
+                kind: editTarget.type === "sensor" ? editTarget.kind : editTarget.type,
+                name: editTarget.name,
+                room: editTarget.room,
+                source: editTarget.type === "sensor" ? editTarget.source : undefined,
+                sources: editTarget.type !== "sensor" ? editTarget.sources : undefined,
+                control: editTarget.type !== "sensor" ? editTarget.control : undefined,
+              }
+            : undefined
+        }
         onAdd={saveEdit}
       />
-      {visible.length === 0 && <p className="text-center text-sm text-muted-foreground">All panels are hidden. Open Customize to bring them back.</p>}
+      {visible.length === 0 && (
+        <p className="text-center text-sm text-muted-foreground">
+          All panels are hidden. Open Customize to bring them back.
+        </p>
+      )}
     </main>
   );
 }
 
-function ThresholdSlider({ label, unit, min, max, step, value, onChange, onValueCommit }: {
-  label: string; unit: string; min: number; max: number; step: number; value: number; onChange: (v: number) => void; onValueCommit?: (v: number) => void;
+function ThresholdSlider({
+  label,
+  unit,
+  min,
+  max,
+  step,
+  value,
+  onChange,
+  onValueCommit,
+}: {
+  label: string;
+  unit: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (v: number) => void;
+  onValueCommit?: (v: number) => void;
 }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex justify-between text-sm">
         <span className="font-medium">{label}</span>
-        <span className="readout text-muted-foreground">{value} {unit}</span>
+        <span className="readout text-muted-foreground">
+          {value} {unit}
+        </span>
       </div>
-      <Slider min={min} max={max} step={step} value={[value]} onValueChange={([v]) => v !== undefined && onChange(v)} onValueCommit={([v]) => v !== undefined && onValueCommit(v)} />
+      <Slider
+        min={min}
+        max={max}
+        step={step}
+        value={[value]}
+        onValueChange={([v]) => v !== undefined && onChange(v)}
+        onValueCommit={([v]) => v !== undefined && onValueCommit?.(v)}
+      />
     </div>
   );
 }
 
-function Stat({ label, value, tone = "ok" }: { label: string; value: string; tone?: "ok" | "alert" }) {
+function Stat({
+  label,
+  value,
+  tone = "ok",
+}: {
+  label: string;
+  value: string;
+  tone?: "ok" | "alert";
+}) {
   return (
     <div className="panel px-4 py-2">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn("readout text-lg font-semibold", tone === "alert" && "text-destructive")}>{value}</p>
+      <p className={cn("readout text-lg font-semibold", tone === "alert" && "text-destructive")}>
+        {value}
+      </p>
     </div>
   );
 }

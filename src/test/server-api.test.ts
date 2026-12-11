@@ -18,9 +18,9 @@ describe("registerDevice", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("sends a numeric UID as a JSON string", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse({ uid: "868225062598433", name: "Bedroom node" }),
-    );
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse({ uid: "868225062598433", name: "Bedroom node" }));
 
     await registerDevice(868225062598433, "Bedroom node");
 
@@ -63,9 +63,7 @@ describe("device ownership and history", () => {
 
     await listCommands("D1");
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "http://localhost:8001/api/devices/D1/commands",
-    );
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://localhost:8001/api/devices/D1/commands");
   });
 });
 

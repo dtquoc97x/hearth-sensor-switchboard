@@ -169,7 +169,13 @@ function DevicesPage() {
               return (
                 <li key={d.id} className="flex flex-wrap items-center gap-4 py-3">
                   <div className="min-w-40 flex-1">
-                    <p className="font-medium">{d.name}</p>
+                    <Link
+                      to="/devices/$uid"
+                      params={{ uid: String(d.uid) }}
+                      className="font-medium hover:text-signal"
+                    >
+                      {d.name}
+                    </Link>
                     <p className="readout text-xs text-muted-foreground">UID {d.uid}</p>
                     {isAdmin && (
                       <select
