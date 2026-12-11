@@ -54,8 +54,63 @@ export async function login(url: string, username: string, password: string) {
 }
 export const logout = () => setConn({ url: getConn().url });
 
-export type ServerDevice = { uid: string; name: string; status?: string; last_seen_at?: string | null };
+export type ServerDevice = {
+  uid: string;
+  name: string;
+  status?: string;
+  last_seen_at?: string | null;
+  owner_id: string | null;
+};
+export type ServerUser = {
+  id: string;
+  username: string;
+  role: "admin" | "operator";
+  is_active: boolean;
+};
+export type ServerCommand = {
+  id: string;
+  command_id: string;
+  cid: number;
+  command: string;
+  parameters: Record<string, unknown>;
+  status: string;
+  qos: number;
+  created_at: string;
+  published_at: string | null;
+  acked_at: string | null;
+  timeout_at: string | null;
+  error: string | null;
+};
+export type TelemetryItem = {
+  id: string;
+  device_uid: string;
+  entity_name: string;
+  value: unknown;
+  ts: string;
+  received_at: string;
+};
+export type TelemetryPage = {
+  items: TelemetryItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
 export const listDevices = () => call<ServerDevice[]>("/api/devices");
+export const getDevice = (uid: DeviceUid) =>
+  call<ServerDevice>(`/api/devices/${encodeURIComponent(String(uid))}`);
+export const listUsers = () => call<ServerUser[]>("/api/users");
+export const assignDeviceOwner = (uid: DeviceUid, ownerId: string | null) =>
+  call<ServerDevice>(`/api/devices/${encodeURIComponent(String(uid))}/owner`, {
+    method: "PATCH",
+    body: JSON.stringify({ owner_id: ownerId }),
+  });
+export const listCommands = (uid: DeviceUid) =>
+  call<ServerCommand[]>(`/api/devices/${encodeURIComponent(String(uid))}/commands`);
+export const getTelemetry = (uid: DeviceUid, page = 1, pageSize = 50) =>
+  call<TelemetryPage>(
+    `/api/devices/${encodeURIComponent(String(uid))}/telemetry?page=${page}&page_size=${pageSize}`,
+  );
 
 export const registerDevice = (uid: DeviceUid, name: string) =>
   call<{ uid: string; name: string }>("/api/devices", { method: "POST", body: JSON.stringify({ uid: String(uid), name }) });
