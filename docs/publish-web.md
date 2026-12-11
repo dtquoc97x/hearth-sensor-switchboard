@@ -210,8 +210,9 @@ The tunnel is unaffected by both; no funnel commands needed.
 - The ts.net hostname is not a secret: certificate issuance is logged publicly
   in Certificate Transparency.
 - Confirm `ADMIN_PASSWORD` in `../backend/.env` is not `CHANGE_ME`.
-- Self-registered accounts get the `viewer` role: they can list devices and read
-  telemetry, but cannot create devices or switch relays.
+- Self-registered accounts get the `operator` role. They can create devices,
+  but see and control only devices they own. `admin` sees every device and can
+  assign ownership. There is no `viewer` role.
 - To take the API offline while keeping the dashboard up:
 
   ```bash
