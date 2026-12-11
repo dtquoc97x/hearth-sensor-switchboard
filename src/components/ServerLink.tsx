@@ -33,6 +33,19 @@ export function ServerLink() {
         try {
           const ev = JSON.parse(String(m.data));
           const kind = ev.type ?? ev.event;
+          if (kind === "command") {
+            const data = (ev.data && typeof ev.data === "object" ? ev.data : {}) as Record<string, unknown>;
+            const id = data["command_id"];
+            if (typeof id !== "string" || !id) return;
+            hub.pushCommandEvent({
+              command_id: id,
+              cid: typeof data["cid"] === "number" ? data["cid"] : undefined,
+              command: typeof data["command"] === "string" ? data["command"] : undefined,
+              status: String(data["status"] ?? ""),
+              uid: String(ev.device_uid ?? ""),
+            });
+            return;
+          }
           if (kind && kind !== "telemetry" && kind !== "snapshot") return;
           const p = serverEventToPayload(ev);
           if (p) hub.pushPayload(p);

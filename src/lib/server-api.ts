@@ -6,7 +6,7 @@ export type ServerConn = { url: string; token?: string | undefined; username?: s
 export type LinkStatus = "off" | "connecting" | "live" | "error";
 
 const KEY = "homebase.server.v1";
-export const DEFAULT_SERVER_URL = import.meta.env.VITE_DEFAULT_SERVER_URL ?? "http://localhost:8001";
+export const DEFAULT_SERVER_URL = import.meta.env["VITE_DEFAULT_SERVER_URL"] ?? "http://localhost:8001";
 let conn: ServerConn = { url: DEFAULT_SERVER_URL };
 let status: LinkStatus = "off";
 let loaded = false;
@@ -58,7 +58,7 @@ export type ServerDevice = { uid: string; name: string; status?: string; last_se
 export const listDevices = () => call<ServerDevice[]>("/api/devices");
 
 export const registerDevice = (uid: DeviceUid, name: string) =>
-  call<{ uid: string; name: string }>("/api/devices", { method: "POST", body: JSON.stringify({ uid, name }) });
+  call<{ uid: string; name: string }>("/api/devices", { method: "POST", body: JSON.stringify({ uid: String(uid), name }) });
 
 export const deleteDevice = (uid: DeviceUid) =>
   call<{ uid: string; name: string }>(`/api/devices/${encodeURIComponent(String(uid))}`, { method: "DELETE" });
@@ -75,3 +75,15 @@ export const sendCommand = (uid: DeviceUid, command: string, parameters?: Record
   });
 
 export const wsUrl = (c: ServerConn) => `${c.url.replace(/^http/, "ws")}/ws?token=${encodeURIComponent(c.token ?? "")}`;
+
+/** Dashboard layout (panel order, hidden flags, sources, thresholds) stored per signed-in user. */
+export type DashboardLayout = Record<string, unknown>[];
+
+export const getDashboard = () =>
+  call<{ layout: DashboardLayout; updated_at: string | null }>("/api/dashboard");
+
+export const saveDashboard = (layout: DashboardLayout) =>
+  call<{ layout: DashboardLayout; updated_at: string | null }>("/api/dashboard", {
+    method: "PUT",
+    body: JSON.stringify({ layout }),
+  });

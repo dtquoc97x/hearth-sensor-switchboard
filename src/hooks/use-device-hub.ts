@@ -3,13 +3,23 @@ import { findFieldValue, simulateDevicePayload, toUid, type DevicePayload, type 
 
 export type Device = { id: string; name: string; uid: DeviceUid; simulate: boolean; remote?: boolean };
 export type DeviceLogEntry = DevicePayload & { id: string; time: string };
-type Hub = { devices: Device[]; log: DeviceLogEntry[] };
+/** One command lifecycle update pushed by the server over the WebSocket. */
+export type CommandEvent = {
+  command_id: string;
+  cid?: number | undefined;
+  command?: string | undefined;
+  status: string;
+  uid: DeviceUid;
+};
+type Hub = { devices: Device[]; log: DeviceLogEntry[]; commands: CommandEvent[] };
 
 const KEY = "homebase.devices.v2";
 const MAX_LOG = 300;
+const MAX_COMMANDS = 20;
 const empty: Hub = {
   devices: [{ id: "d-1", name: "Living room node", uid: 868225062598432, simulate: true }],
   log: [],
+  commands: [],
 };
 let state: Hub = empty;
 let loaded = false;
@@ -20,12 +30,14 @@ function load() {
   loaded = true;
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) state = { ...empty, ...JSON.parse(raw) };
+    // Command events are transient: replayed ones would duplicate activity lines.
+    if (raw) state = { ...empty, commands: [], ...JSON.parse(raw) };
   } catch { /* ignore */ }
 }
 function set(fn: (h: Hub) => Hub) {
   state = fn(state);
-  localStorage.setItem(KEY, JSON.stringify(state));
+  const { devices, log } = state;
+  localStorage.setItem(KEY, JSON.stringify({ devices, log }));
   listeners.forEach((l) => l());
 }
 const subscribe = (l: () => void) => { load(); listeners.add(l); return () => listeners.delete(l); };
@@ -64,6 +76,9 @@ export const hub = {
       return { ...h, devices : devices };
     }),
   clearLog: () => set((h) => ({ ...h, log: [] })),
+  /** Command status updates from the server, newest first. */
+  pushCommandEvent: (ev: CommandEvent) =>
+    set((h) => ({ ...h, commands: [ev, ...h.commands].slice(0, MAX_COMMANDS) })),
 };
 
 let timer: ReturnType<typeof setInterval> | null = null;

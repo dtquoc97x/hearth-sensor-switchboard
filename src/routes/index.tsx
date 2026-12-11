@@ -11,12 +11,12 @@ import { RelayCard } from "@/components/dashboard/RelayCard";
 import { ModuleShell } from "@/components/dashboard/ModuleShell";
 import { AddDeviceDialog, type NewDevice } from "@/components/dashboard/AddDeviceDialog";
 import { latestValue, useDeviceHub } from "@/hooks/use-device-hub";
-import { getConn, sendRelay, useServerConn } from "@/lib/server-api";
+import { getConn, getDashboard, saveDashboard, sendRelay, useServerConn } from "@/lib/server-api";
 import { SENSOR_META } from "@/components/dashboard/sensorMeta";
 import { cn } from "@/lib/utils";
 import { fanWatts, isNumericText, isTruthyField, lightWatts, resolveRelayInputs, type Relay, type DataSource } from "@/lib/iot";
 import {
-  BOOLEAN_SENSORS, addLog, clockNow, defaultModules, initialSim, moduleTitle, parseSavedModules, sensorOffset, tick, moduleActivity,
+  BOOLEAN_SENSORS, addLog, clockNow, commandLog, defaultModules, initialSim, moduleTitle, parseModules, parseSavedModules, sensorOffset, tick, moduleActivity,
   type Module, type RelayModule, type SensorModule, type SimState,
 } from "@/lib/modules";
 
@@ -59,15 +59,36 @@ function Dashboard() {
   useEffect(() => { reports.current = deviceHub.log; }, [deviceHub.log]);
 
   useEffect(() => {
-    const saved = parseSavedModules(localStorage.getItem(STORAGE_KEY));
-    setS((p) => ({ ...p, modules: saved ?? p.modules, log: addLog(p.log, "Hub connected", "on") }));
-    setLoaded(true);
+    let cancelled = false;
+    const local = parseSavedModules(localStorage.getItem(STORAGE_KEY));
+    const apply = (modules: Module[]) => setS((p) => ({ ...p, modules }));
+    const fallback = () => { if (local) apply(local); };
+
+    // Signed in: the layout follows the user across browsers. Local copy is the offline fallback,
+    // and the first sign-in uploads whatever this browser already had.
+    if (getConn().token) {
+      getDashboard()
+        .then(({ layout }) => {
+          if (cancelled) return;
+          const stored = parseModules(layout);
+          if (stored) { apply(stored); return; }
+          fallback();
+          if (local) saveDashboard(local).catch(() => { /* offline: keep local only */ });
+        })
+        .catch(fallback)
+        .finally(() => { if (!cancelled) setLoaded(true); });
+    } else {
+      fallback();
+      setLoaded(true);
+    }
+
+    setS((p) => ({ ...p, log: addLog(p.log, "Hub connected", "on") }));
     const id = setInterval(() => {
       setS((previous) => tick(previous, reports.current));
       setClock(clockNow());
     }, 2000);
     setClock(clockNow());
-    return () => clearInterval(id);
+    return () => { cancelled = true; clearInterval(id); };
   }, []);
 
   // Send every on/off change (manual or automatic) of a linked panel to the real relay on the home server.
@@ -88,8 +109,32 @@ function Dashboard() {
   }, [s.modules, loaded]);
 
   useEffect(() => {
-    if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify(s.modules));
+    if (!loaded) return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(s.modules));
+    if (!getConn().token) return;
+    // Debounced: drag, toggle and edit all funnel into one save per burst.
+    const timer = setTimeout(() => {
+      saveDashboard(s.modules as unknown as Record<string, unknown>[]).catch(() => { /* offline: local copy stays authoritative */ });
+    }, 800);
+    return () => clearTimeout(timer);
   }, [s.modules, loaded]);
+
+  // Command status pushed by the server (sent, acked, failed, timed out) lands in the activity log.
+  const seenCommands = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const fresh = deviceHub.commands.filter((c) => !seenCommands.current.has(c.command_id));
+    if (!fresh.length) return;
+    for (const c of fresh) seenCommands.current.add(c.command_id);
+    setS((p) => {
+      let log = p.log;
+      for (const c of fresh) {
+        const name = deviceHub.devices.find((d) => String(d.uid) === String(c.uid))?.name ?? `UID ${c.uid}`;
+        const line = commandLog(c, name);
+        log = addLog(log, line.text, line.tone);
+      }
+      return { ...p, log };
+    });
+  }, [deviceHub.commands, deviceHub.devices]);
 
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const [editTarget, setEditTarget] = useState<RelayModule | SensorModule | null>(null);
@@ -192,34 +237,41 @@ function Dashboard() {
           onAutoChange={(auto) => setRelay(m, { auto }, `${m.name} auto mode ${auto ? "enabled" : "disabled"}`)}
           visual={
             <Fan
-              className={cn("size-16", m.relay.on ? "animate-fan text-signal" : "text-muted-foreground")}
+              className={cn("size-10", m.relay.on ? "animate-fan text-signal" : "text-muted-foreground")}
               style={{ ["--fan-duration" as string]: `${1.4 / m.relay.level}s` }}
             />
           }
+          config={
+            <>
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium text-muted-foreground">Speed</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[1, 2, 3].map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setRelay(m, { level: lvl })}
+                      className={cn(
+                        "readout rounded-lg border py-1.5 text-xs transition-colors",
+                        m.relay.level === lvl ? "border-signal bg-signal/10 text-signal" : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {["Low", "Mid", "High"][lvl - 1]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {m.sources?.threshold
+                ? <p className="break-words text-sm text-muted-foreground">{sourceSummary("Threshold", m.sources.threshold)}</p>
+                : <ThresholdSlider label="Auto threshold" unit="°C" min={22} max={34} step={0.5} value={m.threshold}
+                  onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))} />}
+              <p className="break-words text-xs text-muted-foreground">{sourceSummary("Temperature", m.sources?.temperature)}</p>
+            </>
+          }
         >
-          <div className="flex flex-col gap-3">
-            <span className="text-sm font-medium">Speed</span>
-            <div className="grid grid-cols-3 gap-2">
-              {[1, 2, 3].map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => setRelay(m, { level: lvl })}
-                  className={cn(
-                    "readout rounded-lg border py-2 text-sm transition-colors",
-                    m.relay.level === lvl ? "border-signal bg-signal/10 text-signal" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {["Low", "Mid", "High"][lvl - 1]}
-                </button>
-              ))}
-            </div>
-          </div>
-          {m.sources?.threshold
-            ? <p className="break-words text-sm text-muted-foreground">{sourceSummary("Threshold", m.sources.threshold)}</p>
-            : <ThresholdSlider label="Auto threshold" unit="°C" min={22} max={34} step={0.5} value={m.threshold}
-              onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))} />}
-          <p className="break-words text-xs text-muted-foreground">{sourceSummary("Temperature", m.sources?.temperature)}</p>
+          <p className="readout text-sm text-muted-foreground">
+            Speed <span className="text-lg font-semibold text-foreground">{m.relay.level}</span>
+          </p>
         </RelayCard>
       );
     }
@@ -236,20 +288,27 @@ function Dashboard() {
           onAutoChange={(auto) => setRelay(m, { auto }, `${m.name} auto mode ${auto ? "enabled" : "disabled"}`)}
           visual={
             <Lightbulb
-              className={cn("size-16 transition-all duration-500", m.relay.on ? "text-warning" : "text-muted-foreground")}
+              className={cn("size-10 transition-all duration-500", m.relay.on ? "text-warning" : "text-muted-foreground")}
               style={m.relay.on ? { filter: `drop-shadow(0 0 ${8 + m.relay.level / 4}px var(--warning))`, opacity: 0.4 + m.relay.level / 170 } : undefined}
             />
           }
+          config={
+            <>
+              <ThresholdSlider label="Brightness" unit="%" min={5} max={100} step={5} value={m.relay.level} onChange={(v) => setRelay(m, { level: v })} />
+              {m.sources?.threshold
+                ? <p className="break-words text-sm text-muted-foreground">{sourceSummary("Threshold", m.sources.threshold)}</p>
+                : <ThresholdSlider label="Darkness threshold" unit="lx" min={20} max={400} step={10} value={m.threshold}
+                  onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))} />}
+              <div className="flex flex-col gap-1 break-words text-xs text-muted-foreground">
+                <p>{sourceSummary("Motion", m.sources?.motion)}</p>
+                <p>{sourceSummary("Light level", m.sources?.lux)}</p>
+              </div>
+            </>
+          }
         >
-          <ThresholdSlider label="Brightness" unit="%" min={5} max={100} step={5} value={m.relay.level} onChange={(v) => setRelay(m, { level: v })} />
-          {m.sources?.threshold
-            ? <p className="break-words text-sm text-muted-foreground">{sourceSummary("Threshold", m.sources.threshold)}</p>
-            : <ThresholdSlider label="Darkness threshold" unit="lx" min={20} max={400} step={10} value={m.threshold}
-              onChange={(v) => update(m.id, (x) => ({ ...(x as RelayModule), threshold: v }))} />}
-          <div className="flex flex-col gap-1 break-words text-xs text-muted-foreground">
-            <p>{sourceSummary("Motion", m.sources?.motion)}</p>
-            <p>{sourceSummary("Light level", m.sources?.lux)}</p>
-          </div>
+          <p className="readout text-sm text-muted-foreground">
+            Brightness <span className="text-lg font-semibold text-foreground">{m.relay.level}%</span>
+          </p>
         </RelayCard>
       );
     }
@@ -302,7 +361,12 @@ function Dashboard() {
     );
   };
 
-  const span = (m: Module) => (m.type === "sensor" ? "col-span-1" : "col-span-2");
+  const span = (m: Module) =>
+    m.type === "sensor"
+      ? "col-span-1"
+      : m.type === "fan" || m.type === "light"
+        ? "col-span-2 md:col-span-1"
+        : "col-span-2";
 
   return (
     <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-6 md:px-8 md:py-10">
@@ -381,8 +445,8 @@ function Dashboard() {
   );
 }
 
-function ThresholdSlider({ label, unit, min, max, step, value, onChange }: {
-  label: string; unit: string; min: number; max: number; step: number; value: number; onChange: (v: number) => void;
+function ThresholdSlider({ label, unit, min, max, step, value, onChange, onValueCommit }: {
+  label: string; unit: string; min: number; max: number; step: number; value: number; onChange: (v: number) => void; onValueCommit?: (v: number) => void;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -390,7 +454,7 @@ function ThresholdSlider({ label, unit, min, max, step, value, onChange }: {
         <span className="font-medium">{label}</span>
         <span className="readout text-muted-foreground">{value} {unit}</span>
       </div>
-      <Slider min={min} max={max} step={step} value={[value]} onValueChange={([v]) => v !== undefined && onChange(v)} />
+      <Slider min={min} max={max} step={step} value={[value]} onValueChange={([v]) => v !== undefined && onChange(v)} onValueCommit={([v]) => v !== undefined && onValueCommit(v)} />
     </div>
   );
 }

@@ -70,6 +70,18 @@ export const clockNow = () => new Date().toLocaleTimeString([], { hour: "2-digit
 export const addLog = (log: LogEntry[], text: string, tone: LogEntry["tone"]) =>
   [{ id: ++logId, time: clockNow(), text, tone }, ...log].slice(0, 30);
 
+/** Activity line for one command status update pushed by the server. */
+export function commandLog(
+  ev: { command?: string | undefined; status: string },
+  deviceName: string,
+): { text: string; tone: LogEntry["tone"] } {
+  const label = ev.command ?? "command";
+  if (ev.status === "success") return { text: `${deviceName}: ${label} acknowledged`, tone: "on" };
+  if (ev.status === "failed") return { text: `${deviceName}: ${label} failed`, tone: "alert" };
+  if (ev.status === "timeout") return { text: `${deviceName}: ${label} timed out`, tone: "alert" };
+  return { text: `${deviceName}: ${label} ${ev.status}`, tone: "off" };
+}
+
 const flipChance: Record<string, [number, number]> = { motion: [0.18, 0.7], door: [0.05, 0.6], leak: [0.005, 0.8], smoke: [0, 0] };
 
 export const initialSim = (): SimState => ({ readings: initialReadings, flags: {}, modules: defaultModules(), history: [], log: [] });
@@ -111,13 +123,16 @@ export function tick(s: SimState, reports: DevicePayload[] = []): SimState {
 }
 
 /** Keep only well-formed saved modules; fall back to defaults when nothing usable is saved. */
+export function parseModules(list: unknown): Module[] | null {
+  if (!Array.isArray(list)) return null;
+  const ok = list.filter((m) => m && typeof m.id === "string" && ["fan", "light", "sensor", "chart", "activity"].includes(m.type));
+  return ok.length ? (ok as Module[]) : null;
+}
+
 export function parseSavedModules(raw: string | null): Module[] | null {
   if (!raw) return null;
   try {
-    const list = JSON.parse(raw);
-    if (!Array.isArray(list)) return null;
-    const ok = list.filter((m) => m && typeof m.id === "string" && ["fan", "light", "sensor", "chart", "activity"].includes(m.type));
-    return ok.length ? (ok as Module[]) : null;
+    return parseModules(JSON.parse(raw));
   } catch {
     return null;
   }
