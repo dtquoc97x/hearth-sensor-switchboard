@@ -90,6 +90,15 @@ async function call<T>(
   return body as T;
 }
 
+export async function register(url: string, username: string, email: string, password: string) {
+  const base = normalizeUrl(url);
+  return call<{ id: string; username: string; email: string; role: string }>(
+    "/api/auth/register",
+    { method: "POST", body: JSON.stringify({ username, email, password }) },
+    { url: base },
+  );
+}
+
 export async function login(url: string, username: string, password: string) {
   const base = normalizeUrl(url);
   const r = await call<{ access_token: string; role: string; username: string }>(
@@ -147,6 +156,8 @@ export const listDevices = () => call<ServerDevice[]>("/api/devices");
 export const getDevice = (uid: DeviceUid) =>
   call<ServerDevice>(`/api/devices/${encodeURIComponent(String(uid))}`);
 export const listUsers = () => call<ServerUser[]>("/api/users");
+export const deleteUser = (id: string) =>
+  call<null>(`/api/users/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const assignDeviceOwner = (uid: DeviceUid, ownerId: string | null) =>
   call<ServerDevice>(`/api/devices/${encodeURIComponent(String(uid))}/owner`, {
     method: "PATCH",

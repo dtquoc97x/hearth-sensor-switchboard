@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assignDeviceOwner,
+  deleteUser,
   getDashboard,
   getTelemetry,
   listCommands,
+  register,
   registerDevice,
   saveDashboard,
 } from "@/lib/server-api";
@@ -27,6 +29,44 @@ describe("registerDevice", () => {
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(body.uid).toBe("868225062598433");
     expect(typeof body.uid).toBe("string");
+  });
+});
+
+describe("accounts", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("registers without an existing session", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({
+        id: "u1",
+        username: "alice",
+        email: "a@e.com",
+        role: "operator",
+        is_active: true,
+      }),
+    );
+
+    await register("http://localhost:8001/", "alice", "a@e.com", "pw123456");
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("http://localhost:8001/api/auth/register");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      username: "alice",
+      email: "a@e.com",
+      password: "pw123456",
+    });
+  });
+
+  it("deletes a user by id", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 204 }));
+
+    await deleteUser("u1");
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://localhost:8001/api/users/u1");
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("DELETE");
   });
 });
 
